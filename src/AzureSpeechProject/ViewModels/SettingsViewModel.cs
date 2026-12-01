@@ -1,5 +1,6 @@
 ﻿using System.Reactive;
 using System.Reactive.Disposables;
+using System.Reactive.Disposables.Fluent;
 using System.Reactive.Linq;
 using Avalonia.Platform.Storage;
 using AzureSpeechProject.Constants;
@@ -7,11 +8,11 @@ using AzureSpeechProject.Interfaces;
 using AzureSpeechProject.Logger;
 using AzureSpeechProject.Models;
 using ReactiveUI;
-using ReactiveUI.Fody.Helpers;
+using ReactiveUI.SourceGenerators;
 
 namespace AzureSpeechProject.ViewModels;
 
-internal sealed class SettingsViewModel : ReactiveObject, IActivatableViewModel, IDisposable
+internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableViewModel, IDisposable
 {
     private readonly ILogger _logger;
     private readonly ISettingsService _settingsService;
@@ -21,26 +22,26 @@ internal sealed class SettingsViewModel : ReactiveObject, IActivatableViewModel,
 
     public ViewModelActivator Activator { get; } = new ViewModelActivator();
 
-    [Reactive] public string Region { get; set; } = string.Empty;
-    [Reactive] public string Key { get; set; } = string.Empty;
-    [Reactive] public bool ShowKey { get; set; }
+    [Reactive] public partial string Region { get; set; } = string.Empty;
+    [Reactive] public partial string Key { get; set; } = string.Empty;
+    [Reactive] public partial bool ShowKey { get; set; }
 
-    [Reactive] public string SelectedSpeechLanguage { get; set; } = SupportedLanguages.SpeechRecognitionLanguages[0];
+    [Reactive] public partial string SelectedSpeechLanguage { get; set; } = SupportedLanguages.SpeechRecognitionLanguages[0];
 
     public IReadOnlyList<string> AvailableSpeechLanguages { get; } = SupportedLanguages.SpeechRecognitionLanguages;
 
-    [Reactive] public int SelectedSampleRate { get; set; } = AudioConstants.DefaultSampleRate;
+    [Reactive] public partial int SelectedSampleRate { get; set; } = AudioConstants.DefaultSampleRate;
     public IReadOnlyList<int> SampleRates { get; } = new List<int> { 8000, 16000, 44100, 48000 };
 
-    [Reactive] public int SelectedBitsPerSample { get; set; } = AudioConstants.DefaultBitsPerSample;
+    [Reactive] public partial int SelectedBitsPerSample { get; set; } = AudioConstants.DefaultBitsPerSample;
     public IReadOnlyList<int> BitsPerSample { get; } = new List<int> { 8, 16, 24, 32 };
 
-    [Reactive] public int SelectedChannels { get; set; } = AudioConstants.DefaultChannels;
+    [Reactive] public partial int SelectedChannels { get; set; } = AudioConstants.DefaultChannels;
     public IReadOnlyList<int> Channels { get; } = new List<int> { 1, 2 };
 
-    [Reactive] public string OutputDirectory { get; set; } = string.Empty;
+    [Reactive] public partial string OutputDirectory { get; set; } = string.Empty;
 
-    [Reactive] public bool AreCredentialsSaved { get; private set; }
+    [Reactive] public partial bool AreCredentialsSaved { get; private set; }
 
     public ReactiveCommand<Unit, Unit> SaveCommand { get; }
     public ReactiveCommand<Unit, Unit> ResetCommand { get; }
@@ -71,7 +72,7 @@ internal sealed class SettingsViewModel : ReactiveObject, IActivatableViewModel,
             _operationCts = new CancellationTokenSource();
 
             Observable.FromAsync(() => LoadSettingsAsync(_operationCts.Token))
-                .ObserveOn(RxApp.MainThreadScheduler)
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
                 .Subscribe(
                     _ => { _logger.Log("Settings loaded on activation"); },
                     ex => _logger.Log($"Error loading settings on activation: {ex.Message}"))
@@ -112,7 +113,7 @@ internal sealed class SettingsViewModel : ReactiveObject, IActivatableViewModel,
 
         Observable
             .FromAsync(() => _settingsService.LoadSettingsAsync(CancellationToken.None))
-            .ObserveOn(RxApp.MainThreadScheduler)
+            .ObserveOn(RxSchedulers.MainThreadScheduler)
             .Subscribe(
                 savedSettings =>
                 {

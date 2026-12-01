@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Reactive;
 using System.Reactive.Disposables;
+using System.Reactive.Disposables.Fluent;
 using System.Reactive.Linq;
 using AzureSpeechProject.Constants;
 using AzureSpeechProject.Interfaces;
@@ -9,11 +10,11 @@ using AzureSpeechProject.Models;
 using AzureSpeechProject.Models.Events;
 using AzureSpeechProject.Services;
 using ReactiveUI;
-using ReactiveUI.Fody.Helpers;
+using ReactiveUI.SourceGenerators;
 
 namespace AzureSpeechProject.ViewModels;
 
-internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewModel, IDisposable
+internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivatableViewModel, IDisposable
 {
     private readonly ILogger _logger;
     private readonly TranscriptionService _transcriptionService;
@@ -24,16 +25,16 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
     private CancellationTokenSource? _recordingCts;
     private bool _disposed;
 
-    [Reactive] public string CurrentTranscript { get; private set; } = string.Empty;
-    [Reactive] public string CurrentTranslation { get; private set; } = string.Empty;
-    [Reactive] public bool IsRecording { get; set; }
-    [Reactive] public bool EnableTranslation { get; set; }
-    [Reactive] public bool IncludeTimestamps { get; set; } = true;
-    [Reactive] public bool DetectSpeakers { get; set; }
-    [Reactive] public string SelectedTargetLanguage { get; set; } = string.Empty;
-    [Reactive] public string TranslationHeader { get; set; } = "Translation";
-    [Reactive] public string Status { get; set; } = "Ready to record";
-    [Reactive] public TranscriptFormat SelectedOutputFormat { get; set; } = TranscriptFormat.Text;
+    [Reactive] public partial string CurrentTranscript { get; private set; } = string.Empty;
+    [Reactive] public partial string CurrentTranslation { get; private set; } = string.Empty;
+    [Reactive] public partial bool IsRecording { get; set; }
+    [Reactive] public partial bool EnableTranslation { get; set; }
+    [Reactive] public partial bool IncludeTimestamps { get; set; } = true;
+    [Reactive] public partial bool DetectSpeakers { get; set; }
+    [Reactive] public partial string SelectedTargetLanguage { get; set; } = string.Empty;
+    [Reactive] public partial string TranslationHeader { get; set; } = "Translation";
+    [Reactive] public partial string Status { get; set; } = "Ready to record";
+    [Reactive] public partial TranscriptFormat SelectedOutputFormat { get; set; } = TranscriptFormat.Text;
 
     public IReadOnlyList<string> AvailableLanguages { get; } = SupportedLanguages.TranslationLanguages;
 
@@ -112,7 +113,7 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
         this.WhenActivated(disposables =>
         {
             StartCommand.ThrownExceptions
-                .ObserveOn(RxApp.MainThreadScheduler)
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
                 .Subscribe(ex =>
                 {
                     _logger.Log($"❌ Error in StartCommand: {ex.Message}");
@@ -121,7 +122,7 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
                 .DisposeWith(disposables);
 
             StopCommand.ThrownExceptions
-                .ObserveOn(RxApp.MainThreadScheduler)
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
                 .Subscribe(ex =>
                 {
                     _logger.Log($"❌ Error in StopCommand: {ex.Message}");
@@ -131,7 +132,7 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
                 .DisposeWith(disposables);
 
             SaveCommand.ThrownExceptions
-                .ObserveOn(RxApp.MainThreadScheduler)
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
                 .Subscribe(ex =>
                 {
                     _logger.Log($"❌ Error in SaveCommand: {ex.Message}");
@@ -142,7 +143,7 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
             Observable.FromEventPattern<EventHandler<TranscriptionSegmentEventArgs>, TranscriptionSegmentEventArgs>(
                     h => _transcriptionService.OnTranscriptionUpdated += h,
                     h => _transcriptionService.OnTranscriptionUpdated -= h)
-                .Select(e => e.EventArgs).ObserveOn(RxApp.MainThreadScheduler)
+                .Select(e => e.EventArgs).ObserveOn(RxSchedulers.MainThreadScheduler)
                 .Subscribe(HandleTranscriptionUpdated,
                     ex => _logger.Log($"Error in transcription subscription: {ex.Message}"))
                 .DisposeWith(disposables);
@@ -150,7 +151,7 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
             Observable.FromEventPattern<EventHandler<TranslationResultEventArgs>, TranslationResultEventArgs>(
                     h => _translationService.OnTranslationUpdated += h,
                     h => _translationService.OnTranslationUpdated -= h)
-                .Select(e => e.EventArgs).ObserveOn(RxApp.MainThreadScheduler)
+                .Select(e => e.EventArgs).ObserveOn(RxSchedulers.MainThreadScheduler)
                 .Subscribe(HandleTranslationUpdated,
                     ex => _logger.Log($"Error in translation subscription: {ex.Message}"))
                 .DisposeWith(disposables);
@@ -345,7 +346,7 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
 
             _document = _transcriptionService.TranscriptionDocument;
 
-            RxApp.MainThreadScheduler.Schedule(Unit.Default, (scheduler, state) =>
+            RxSchedulers.MainThreadScheduler.Schedule(Unit.Default, (scheduler, state) =>
             {
                 IsRecording = false;
 
@@ -363,7 +364,7 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
             Status = "Stop operation timed out or was cancelled";
             _logger.Log("Stop recording was cancelled or timed out");
 
-            RxApp.MainThreadScheduler.Schedule(Unit.Default, (scheduler, state) =>
+            RxSchedulers.MainThreadScheduler.Schedule(Unit.Default, (scheduler, state) =>
             {
                 IsRecording = false;
                 return Disposable.Empty;
@@ -374,7 +375,7 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
             Status = "Error: resources already disposed";
             _logger.Log($"Resources disposed during stop: {ex.Message}");
 
-            RxApp.MainThreadScheduler.Schedule(Unit.Default, (scheduler, state) =>
+            RxSchedulers.MainThreadScheduler.Schedule(Unit.Default, (scheduler, state) =>
             {
                 IsRecording = false;
                 return Disposable.Empty;
@@ -385,7 +386,7 @@ internal sealed class TranscriptionViewModel : ReactiveObject, IActivatableViewM
             Status = $"Invalid operation while stopping: {ex.Message}";
             _logger.Log($"Invalid operation stopping recording: {ex.Message}");
 
-            RxApp.MainThreadScheduler.Schedule(Unit.Default, (scheduler, state) =>
+            RxSchedulers.MainThreadScheduler.Schedule(Unit.Default, (scheduler, state) =>
             {
                 IsRecording = false;
                 return Disposable.Empty;

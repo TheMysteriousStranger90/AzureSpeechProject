@@ -1,15 +1,16 @@
 ﻿using System.Reactive;
 using System.Reactive.Disposables;
+using System.Reactive.Disposables.Fluent;
 using System.Reactive.Linq;
 using Avalonia.Controls;
 using AzureSpeechProject.Interfaces;
 using AzureSpeechProject.Logger;
 using ReactiveUI;
-using ReactiveUI.Fody.Helpers;
+using ReactiveUI.SourceGenerators;
 
 namespace AzureSpeechProject.ViewModels;
 
-internal sealed class MainWindowViewModel : ReactiveObject, IActivatableViewModel, IDisposable
+internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatableViewModel, IDisposable
 {
     private readonly ILogger _logger;
     private readonly INetworkStatusService _networkStatusService;
@@ -19,13 +20,13 @@ internal sealed class MainWindowViewModel : ReactiveObject, IActivatableViewMode
 
     public ViewModelActivator Activator { get; } = new ViewModelActivator();
 
-    [Reactive] public string StatusMessage { get; set; } = "Initializing...";
-    [Reactive] public TranscriptionViewModel TranscriptionViewModel { get; set; }
-    [Reactive] public SettingsViewModel SettingsViewModel { get; set; }
-    [Reactive] public bool IsInternetAvailable { get; private set; } = true;
-    [Reactive] public bool IsMicrophoneAvailable { get; private set; } = true;
-    [Reactive] public WindowState CurrentWindowState { get; set; } = WindowState.Normal;
-    [Reactive] public string MaximizeButtonIcon { get; private set; } = "🗖";
+    [Reactive] public partial string StatusMessage { get; set; } = "Initializing...";
+    [Reactive] public partial TranscriptionViewModel TranscriptionViewModel { get; set; }
+    [Reactive] public partial SettingsViewModel SettingsViewModel { get; set; }
+    [Reactive] public partial bool IsInternetAvailable { get; private set; } = true;
+    [Reactive] public partial bool IsMicrophoneAvailable { get; private set; } = true;
+    [Reactive] public partial WindowState CurrentWindowState { get; set; } = WindowState.Normal;
+    [Reactive] public partial string MaximizeButtonIcon { get; private set; } = "🗖";
 
     public ReactiveCommand<Unit, Unit> MinimizeCommand { get; }
     public ReactiveCommand<Unit, Unit> MaximizeCommand { get; }
@@ -60,7 +61,7 @@ internal sealed class MainWindowViewModel : ReactiveObject, IActivatableViewMode
                     var token = _initializationCts.Token;
 
                     this.WhenAnyValue(x => x.CurrentWindowState)
-                        .ObserveOn(RxApp.MainThreadScheduler)
+                        .ObserveOn(RxSchedulers.MainThreadScheduler)
                         .Subscribe(state =>
                         {
                             MaximizeButtonIcon = state == WindowState.Maximized ? "🗗" : "🗖";
@@ -83,7 +84,7 @@ internal sealed class MainWindowViewModel : ReactiveObject, IActivatableViewMode
                                 return false;
                             }
                         })
-                        .ObserveOn(RxApp.MainThreadScheduler)
+                        .ObserveOn(RxSchedulers.MainThreadScheduler)
                         .SelectMany(settingsLoaded =>
                         {
                             if (!settingsLoaded)
@@ -114,7 +115,7 @@ internal sealed class MainWindowViewModel : ReactiveObject, IActivatableViewMode
                                     return true;
                                 });
                         })
-                        .ObserveOn(RxApp.MainThreadScheduler)
+                        .ObserveOn(RxSchedulers.MainThreadScheduler)
                         .Subscribe(
                             _ =>
                             {
@@ -133,7 +134,7 @@ internal sealed class MainWindowViewModel : ReactiveObject, IActivatableViewMode
 
                     TranscriptionViewModel.WhenAnyValue(x => x.Status)
                         .Where(status => !string.IsNullOrWhiteSpace(status))
-                        .ObserveOn(RxApp.MainThreadScheduler)
+                        .ObserveOn(RxSchedulers.MainThreadScheduler)
                         .Subscribe(status =>
                         {
                             StatusMessage = status;
@@ -142,7 +143,7 @@ internal sealed class MainWindowViewModel : ReactiveObject, IActivatableViewMode
                         .DisposeWith(disposables);
 
                     TranscriptionViewModel.WhenAnyValue(x => x.IsRecording)
-                        .ObserveOn(RxApp.MainThreadScheduler)
+                        .ObserveOn(RxSchedulers.MainThreadScheduler)
                         .Subscribe(isRecording =>
                         {
                             if (isRecording)
@@ -159,7 +160,7 @@ internal sealed class MainWindowViewModel : ReactiveObject, IActivatableViewMode
 
                     SettingsViewModel.WhenAnyValue(x => x.AreCredentialsSaved)
                         .Skip(1)
-                        .ObserveOn(RxApp.MainThreadScheduler)
+                        .ObserveOn(RxSchedulers.MainThreadScheduler)
                         .Subscribe(saved =>
                         {
                             _logger.Log($"Credentials saved state changed: {saved}");

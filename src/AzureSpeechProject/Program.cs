@@ -1,5 +1,5 @@
 ﻿using Avalonia;
-using Avalonia.ReactiveUI;
+using ReactiveUI.Avalonia;
 using AzureSpeechProject.Extensions;
 using AzureSpeechProject.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,5 +58,5 @@ internal static class Program
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace()
-            .UseReactiveUI();
+            .UseReactiveUI(_ => { });
 }

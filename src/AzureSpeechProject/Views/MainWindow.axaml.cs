@@ -1,8 +1,9 @@
 ﻿using Avalonia.Input;
-using Avalonia.ReactiveUI;
+using ReactiveUI.Avalonia;
 using AzureSpeechProject.ViewModels;
 using ReactiveUI;
 using System.Reactive.Disposables;
+using System.Reactive.Disposables.Fluent;
 
 namespace AzureSpeechProject.Views;
 

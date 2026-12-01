@@ -4,7 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:AzureSpeechProject.ViewModels"
              xmlns:converters="using:AzureSpeechProject.Converters"
-             xmlns:rxui="using:Avalonia.ReactiveUI"
+             xmlns:rxui="using:ReactiveUI.Avalonia"
              mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="720"
              x:Class="AzureSpeechProject.Views.TranscriptionView"
              x:DataType="vm:TranscriptionViewModel">

@@ -80,12 +80,12 @@
         <PackageReference Include="Avalonia.Themes.Fluent"/>
         <PackageReference Include="Avalonia.Fonts.Inter"/>
         <PackageReference Condition="'$(Configuration)' == 'Debug'" Include="Avalonia.Diagnostics"/>
-        <PackageReference Include="Avalonia.ReactiveUI"/>
+        <PackageReference Include="ReactiveUI.Avalonia"/>
         <PackageReference Include="Microsoft.CognitiveServices.Speech"/>
         <PackageReference Include="Microsoft.Extensions.DependencyInjection"/>
         <PackageReference Include="NAudio.Core"/>
         <PackageReference Include="NAudio.WinMM"/>
-        <PackageReference Include="ReactiveUI.Fody"/>
+        <PackageReference Include="ReactiveUI.SourceGenerators" PrivateAssets="all"/>
         <PackageReference Include="System.Security.Cryptography.ProtectedData"/>
         <PackageReference Include="SonarAnalyzer.CSharp">
             <PrivateAssets>all</PrivateAssets>
