@@ -22,6 +22,7 @@ internal static class ServiceCollectionExtensions
         // Audio and Speech Services
         services.AddSingleton<IAudioInputDeviceService, AudioInputDeviceService>();
         services.AddSingleton<AudioCaptureService>();
+        services.AddSingleton<IMicrophoneStandby>(provider => provider.GetRequiredService<AudioCaptureService>());
         services.AddSingleton<TranscriptionService>();
         services.AddSingleton<TranslationService>();
         services.AddTransient<ITranscriptFileService, TranscriptFileService>();

@@ -17,6 +17,7 @@
     <!-- Audio Processing -->
     <PackageVersion Include="NAudio.Core" Version="2.4.0" />
     <PackageVersion Include="NAudio.WinMM" Version="2.4.0" />
+    <PackageVersion Include="NAudio.Wasapi" Version="2.4.0" />
     <!-- Azure Cognitive Services -->
     <PackageVersion Include="Microsoft.CognitiveServices.Speech" Version="1.53.1" />
     <!-- Reactive Extensions -->

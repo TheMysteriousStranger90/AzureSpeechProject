@@ -13,6 +13,8 @@
     <UserControl.Resources>
         <converters:BoolToColorConverter x:Key="BoolToColorConverter" TrueColor="#E32036" FalseColor="#0078D4" />
         <converters:BoolToIconConverter x:Key="BoolToIconConverter" />
+        <!-- Orange while the microphone is warming up, red once it is sending audio. -->
+        <converters:BoolToColorConverter x:Key="MicrophoneReadyColorConverter" TrueColor="#E32036" FalseColor="#FF8C00" />
     </UserControl.Resources>
 
     <Grid RowDefinitions="Auto,*,Auto" Margin="20">
@@ -34,35 +36,38 @@
                 </Button>
             </StackPanel>
 
-            <!-- Translation and feature controls -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
-                <Border Background="{DynamicResource AzurePrimaryBlue}" CornerRadius="4" Padding="8,4">
-                    <CheckBox IsChecked="{Binding EnableTranslation}" IsEnabled="{Binding !IsRecording}" Content="Enable Translation" />
-                </Border>
-                <ComboBox ItemsSource="{Binding AvailableLanguages}"
-                          SelectedItem="{Binding SelectedTargetLanguage}"
-                          IsEnabled="{Binding CanSelectTargetLanguage}"
-                          IsVisible="{Binding EnableTranslation}"
-                          MinWidth="120">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
+            <!-- Translation and feature controls: check boxes sit on blue plates, so they use the Dark variant
+                 (white text and box) regardless of the app/Windows theme. -->
+            <ThemeVariantScope Grid.Column="1" RequestedThemeVariant="Dark">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
+                    <Border Background="{DynamicResource AzurePrimaryBlue}" CornerRadius="4" Padding="8,4">
+                        <CheckBox IsChecked="{Binding EnableTranslation}" IsEnabled="{Binding !IsRecording}" Content="Enable Translation" />
+                    </Border>
+                    <ComboBox ItemsSource="{Binding AvailableLanguages}"
+                              SelectedItem="{Binding SelectedTargetLanguage}"
+                              IsEnabled="{Binding CanSelectTargetLanguage}"
+                              IsVisible="{Binding EnableTranslation}"
+                              MinWidth="120">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
 
-                <Border Background="{DynamicResource AzurePrimaryBlue}" CornerRadius="4" Padding="8,4">
-                    <CheckBox IsChecked="{Binding IncludeTimestamps}"
-                              Content="Include Timestamps"
-                              ToolTip.Tip="Show timestamps in transcript output" />
-                </Border>
+                    <Border Background="{DynamicResource AzurePrimaryBlue}" CornerRadius="4" Padding="8,4">
+                        <CheckBox IsChecked="{Binding IncludeTimestamps}"
+                                  Content="Include Timestamps"
+                                  ToolTip.Tip="Show timestamps in transcript output" />
+                    </Border>
 
-                <Border Background="{DynamicResource AzurePrimaryBlue}" CornerRadius="4" Padding="8,4">
-                    <CheckBox IsChecked="{Binding DetectSpeakers}" IsEnabled="{Binding !IsRecording}"
-                              Content="Detect Speakers"
-                              ToolTip.Tip="Enable speaker diarization (identifies different speakers)" />
-                </Border>
-            </StackPanel>
+                    <Border Background="{DynamicResource AzurePrimaryBlue}" CornerRadius="4" Padding="8,4">
+                        <CheckBox IsChecked="{Binding DetectSpeakers}" IsEnabled="{Binding !IsRecording}"
+                                  Content="Detect Speakers"
+                                  ToolTip.Tip="Enable speaker diarization (identifies different speakers)" />
+                    </Border>
+                </StackPanel>
+            </ThemeVariantScope>
 
             <!-- Output format -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="8">
@@ -178,8 +183,14 @@
                 HorizontalAlignment="Stretch"
                 VerticalAlignment="Stretch">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16">
-                <Ellipse Width="16" Height="16" Fill="{DynamicResource AzureRed}" />
-                <TextBlock Text="Recording in progress..." Foreground="White" FontWeight="SemiBold" />
+                <Ellipse Width="24" Height="24" HorizontalAlignment="Center"
+                         Fill="{Binding IsMicrophoneReady, Converter={StaticResource MicrophoneReadyColorConverter}}" />
+                <TextBlock Text="{Binding RecordingHint}" Foreground="White" FontWeight="SemiBold" FontSize="26"
+                           HorizontalAlignment="Center" TextAlignment="Center" />
+                <TextBlock Text="Start speaking when the dot turns red"
+                           IsVisible="{Binding !IsMicrophoneReady}"
+                           Foreground="White" Opacity="0.85" FontSize="15"
+                           HorizontalAlignment="Center" TextAlignment="Center" />
                 <Button Command="{Binding StopCommand}" Classes="action azure-stop">
                     <StackPanel>
                         <PathIcon Data="M18,18H6V6H18V18Z" Width="16" Height="16" />

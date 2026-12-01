@@ -7,6 +7,7 @@ using AzureSpeechProject.Constants;
 using AzureSpeechProject.Interfaces;
 using AzureSpeechProject.Logger;
 using AzureSpeechProject.Models;
+using AzureSpeechProject.Services;
 using ReactiveUI;
 using ReactiveUI.SourceGenerators;
 
@@ -17,6 +18,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
     private readonly ILogger _logger;
     private readonly ISettingsService _settingsService;
     private readonly IAudioInputDeviceService _inputDevices;
+    private readonly IMicrophoneStandby _microphoneStandby;
     private CancellationTokenSource? _operationCts;
     private bool _disposed;
     private bool _isLoadingSettings;
@@ -48,6 +50,16 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
     [Reactive] public partial IReadOnlyList<string> AvailableMicrophones { get; private set; } = [SystemDefaultMicrophone];
     [Reactive] public partial string SelectedMicrophone { get; set; } = SystemDefaultMicrophone;
 
+    /// <summary>"Keep microphone ready" modes: Automatic (Bluetooth microphones), Always, Never.</summary>
+    public IReadOnlyList<MicrophoneStandbyOption> MicrophoneStandbyOptions { get; } = MicrophoneStandbyOption.All;
+
+    [Reactive]
+    public partial MicrophoneStandbyOption SelectedMicrophoneStandby { get; set; } =
+        MicrophoneStandbyOption.For(MicrophoneStandbyMode.Automatic);
+
+    /// <summary>What the selected mode means for the selected microphone (e.g. Bluetooth, kept ready).</summary>
+    [Reactive] public partial string MicrophoneStandbyInfo { get; private set; } = string.Empty;
+
     [Reactive] public partial string OutputDirectory { get; set; } = string.Empty;
 
     [Reactive] public partial bool AreCredentialsSaved { get; private set; }
@@ -57,11 +69,16 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
     public ReactiveCommand<Unit, Unit> BrowseCommand { get; }
     public ReactiveCommand<Unit, Unit> ToggleShowKeyCommand { get; }
 
-    public SettingsViewModel(ILogger logger, ISettingsService settingsService, IAudioInputDeviceService inputDevices)
+    public SettingsViewModel(
+        ILogger logger,
+        ISettingsService settingsService,
+        IAudioInputDeviceService inputDevices,
+        IMicrophoneStandby microphoneStandby)
     {
         _logger = logger;
         _settingsService = settingsService;
         _inputDevices = inputDevices;
+        _microphoneStandby = microphoneStandby;
 
         SaveCommand = ReactiveCommand.CreateFromTask(SaveSettingsAsync);
         ResetCommand = ReactiveCommand.CreateFromTask(ResetSettingsAsync);
@@ -79,6 +96,10 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
 
         this.WhenActivated(disposables =>
         {
+            this.WhenAnyValue(x => x.SelectedMicrophone, x => x.SelectedMicrophoneStandby)
+                .Subscribe(_ => UpdateMicrophoneStandbyInfo())
+                .DisposeWith(disposables);
+
             _operationCts = new CancellationTokenSource();
 
             Observable.FromAsync(() => LoadSettingsAsync(_operationCts.Token))
@@ -136,6 +157,24 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
         _logger.Log(LogLevel.Debug, $"Microphones found: {connected.Count}, selected: '{SelectedMicrophone}'");
     }
 
+    private void UpdateMicrophoneStandbyInfo()
+    {
+        var preferredName = SelectedMicrophone == SystemDefaultMicrophone ? string.Empty : SelectedMicrophone;
+        var deviceNumber = MicrophoneSelector.Resolve(preferredName, _inputDevices.GetInputDeviceNames());
+        var isBluetooth = _inputDevices.IsBluetooth(deviceNumber);
+        var connection = isBluetooth ? "connected via Bluetooth" : "not a Bluetooth device";
+
+        MicrophoneStandbyInfo = SelectedMicrophoneStandby.Mode switch
+        {
+            MicrophoneStandbyMode.Automatic when isBluetooth =>
+                $"This microphone is {connection}, so it is kept ready between recordings.",
+            MicrophoneStandbyMode.Automatic =>
+                $"This microphone is {connection}, so it is opened only while recording.",
+            MicrophoneStandbyMode.Always => "The microphone is kept ready between recordings.",
+            _ => "The microphone is opened only while recording."
+        };
+    }
+
     private async Task<bool> AreCredentialsSavedAsync(string region, string key, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(region) || string.IsNullOrWhiteSpace(key))
@@ -164,6 +203,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
             SelectedBitsPerSample = settings.BitsPerSample;
             SelectedChannels = settings.Channels;
             LoadMicrophones(settings.MicrophoneDeviceName);
+            SelectedMicrophoneStandby = MicrophoneStandbyOption.For(settings.MicrophoneStandby);
 
             if (!string.IsNullOrWhiteSpace(settings.OutputDirectory))
             {
@@ -229,10 +269,14 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
                 BitsPerSample = SelectedBitsPerSample,
                 Channels = SelectedChannels,
                 OutputDirectory = OutputDirectory,
-                MicrophoneDeviceName = SelectedMicrophone == SystemDefaultMicrophone ? string.Empty : SelectedMicrophone
+                MicrophoneDeviceName = SelectedMicrophone == SystemDefaultMicrophone ? string.Empty : SelectedMicrophone,
+                MicrophoneStandby = SelectedMicrophoneStandby.Mode
             };
 
             await _settingsService.SaveSettingsAsync(settings, saveCts.Token);
+
+            // Open or close the microphone right away to match the new microphone / "keep ready" choice.
+            await _microphoneStandby.ApplyStandbyAsync(saveCts.Token);
 
             var hasCredentials = !string.IsNullOrWhiteSpace(Region) && !string.IsNullOrWhiteSpace(Key);
             AreCredentialsSaved = hasCredentials;
@@ -269,6 +313,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
         {
             await _settingsService.ResetToDefaultsAsync(resetCts.Token);
             await LoadSettingsAsync(resetCts.Token);
+            await _microphoneStandby.ApplyStandbyAsync(resetCts.Token);
             _logger.Log("Settings reset from ViewModel");
         }
         catch (OperationCanceledException)

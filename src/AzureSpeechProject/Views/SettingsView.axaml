@@ -144,6 +144,15 @@
                                        VerticalAlignment="Center" Margin="8,12,0,0" />
                         </Grid>
 
+                        <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,12,0,0">
+                            <TextBlock Text="Keep microphone ready:" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding MicrophoneStandbyOptions}"
+                                      SelectedItem="{Binding SelectedMicrophoneStandby}" MinWidth="300" />
+                        </StackPanel>
+                        <TextBlock Classes="description" Text="{Binding MicrophoneStandbyInfo}" FontWeight="SemiBold" />
+                        <TextBlock Classes="description"
+                                   Text="Bluetooth headsets need a few seconds to start sending audio after the microphone is opened, so the first words of a recording would be lost. A microphone kept ready stays open while AzioSpeech runs and Windows shows it as in use. Audio outside a recording is discarded immediately and never sent or saved." />
+
                         <TextBlock Classes="description"
                                    Text="Note: Azure Speech audio streams accept only 16-bit mono PCM at 8 kHz or 16 kHz. 16 kHz gives the best recognition quality." />
                     </StackPanel>

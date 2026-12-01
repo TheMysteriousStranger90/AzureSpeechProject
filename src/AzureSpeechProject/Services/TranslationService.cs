@@ -18,6 +18,7 @@ internal sealed class TranslationService : IDisposable
     private const string SourceName = "Translation";
 
     private readonly ILogger _logger;
+    private readonly FirstResultLatencyTracker _latency;
     private readonly ISettingsService _settingsService;
     private readonly AudioCaptureService _audioCaptureService;
     private TranslationRecognizer? _recognizer;
@@ -37,6 +38,7 @@ internal sealed class TranslationService : IDisposable
     public TranslationService(ILogger logger, ISettingsService settingsService, AudioCaptureService audioCaptureService)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _latency = new FirstResultLatencyTracker(_logger, TimeProvider.System, SourceName);
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _audioCaptureService = audioCaptureService ?? throw new ArgumentNullException(nameof(audioCaptureService));
         _logger.Log("TranslationService initialized");
@@ -95,6 +97,7 @@ internal sealed class TranslationService : IDisposable
             await _recognizer.StartContinuousRecognitionAsync().ConfigureAwait(false);
 
             _audioCaptureService.AudioCaptured += OnAudioCaptured;
+            _latency.Start();
             _isTranslating = true;
             _logger.Log("Translation service is now listening for audio data.");
         }
@@ -197,6 +200,7 @@ internal sealed class TranslationService : IDisposable
         }
 
         // Not logged: interim text is user speech and arrives several times per second.
+        _latency.OnInterim();
         InterimResultUpdated?.Invoke(this, new InterimResultEventArgs(partialTranslation));
     }
 
@@ -217,6 +221,7 @@ internal sealed class TranslationService : IDisposable
         }
 
         _logger.Log($"Translated phrase ({_targetLanguage}, {translatedText.Length} chars)");
+        _latency.OnFinal();
         OnTranslationUpdated?.Invoke(this, new TranslationResultEventArgs(new TranslationResult
         {
             TranslatedText = translatedText,

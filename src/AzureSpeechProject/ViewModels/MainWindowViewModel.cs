@@ -15,6 +15,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
     private readonly ILogger _logger;
     private readonly INetworkStatusService _networkStatusService;
     private readonly IMicrophonePermissionService _microphonePermissionService;
+    private readonly IMicrophoneStandby _microphoneStandby;
     private CancellationTokenSource? _initializationCts;
     private bool _disposed;
 
@@ -36,7 +37,8 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
         TranscriptionViewModel transcriptionViewModel,
         SettingsViewModel settingsViewModel,
         INetworkStatusService networkStatusService,
-        IMicrophonePermissionService microphonePermissionService)
+        IMicrophonePermissionService microphonePermissionService,
+        IMicrophoneStandby microphoneStandby)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         TranscriptionViewModel =
@@ -45,6 +47,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
         _networkStatusService = networkStatusService ?? throw new ArgumentNullException(nameof(networkStatusService));
         _microphonePermissionService = microphonePermissionService ??
                                        throw new ArgumentNullException(nameof(microphonePermissionService));
+        _microphoneStandby = microphoneStandby ?? throw new ArgumentNullException(nameof(microphoneStandby));
 
         MinimizeCommand = ReactiveCommand.Create(ExecuteMinimize);
         MaximizeCommand = ReactiveCommand.Create(ExecuteMaximize);
@@ -73,6 +76,9 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
                             {
                                 StatusMessage = "Loading settings...";
                                 await SettingsViewModel.LoadSettingsAsync(token);
+
+                                // "Keep microphone ready": open the microphone now so it is streaming before Start.
+                                await _microphoneStandby.ApplyStandbyAsync(token);
                                 _logger.Log(LogLevel.Debug, $"Settings preloaded in MainWindowViewModel");
                                 return true;
                             }

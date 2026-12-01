@@ -2,8 +2,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="AzureSpeechProject.App"
              xmlns:local="using:AzureSpeechProject"
-             RequestedThemeVariant="Default">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
+             RequestedThemeVariant="Light">
+             <!-- The app's design is light (white cards, light background). Following the Windows theme ("Default")
+                  rendered built-in controls with dark-theme colors on those light surfaces in Windows dark mode
+                  (e.g. an invisible check box in Settings), so the variant is fixed. Dark blue toolbars opt into
+                  the Dark variant locally with ThemeVariantScope. -->
 
     <Application.DataTemplates>
         <local:ViewLocator/>

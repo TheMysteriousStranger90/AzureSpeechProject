@@ -21,6 +21,7 @@ internal sealed class TranscriptionService : IDisposable
     private readonly ISettingsService _settingsService;
     private readonly AudioCaptureService _audioCapture;
     private readonly ILogger _logger;
+    private readonly FirstResultLatencyTracker _latency;
 
     private bool _isTranscribing;
     private PushAudioInputStream? _audioInputStream;
@@ -44,6 +45,7 @@ internal sealed class TranscriptionService : IDisposable
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _audioCapture = audioCapture ?? throw new ArgumentNullException(nameof(audioCapture));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _latency = new FirstResultLatencyTracker(_logger, TimeProvider.System, SourceName);
         _logger.Log("TranscriptionService initialized");
     }
 
@@ -79,7 +81,9 @@ internal sealed class TranscriptionService : IDisposable
 
             if (options.DetectSpeakers)
             {
-                speechConfig.SetProperty(PropertyId.SpeechServiceResponse_DiarizeIntermediateResults, "true");
+                // DiarizeIntermediateResults is deliberately NOT enabled: it makes the service identify the speaker
+                // before sending live text, which held back the first phrase's live text for 6-13 s. Live text does
+                // not show the speaker anyway; final phrases still carry the SpeakerId.
                 _conversationTranscriber = new ConversationTranscriber(speechConfig, audioConfig);
                 _conversationTranscriber.Transcribing += OnConversationTranscribing;
                 _conversationTranscriber.Transcribed += OnConversationTranscribed;
@@ -105,6 +109,7 @@ internal sealed class TranscriptionService : IDisposable
 
             _transcriptionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _audioCapture.AudioCaptured += OnAudioCaptured;
+            _latency.Start();
             _isTranscribing = true;
             _logger.Log("Transcription service is now listening for audio data.");
         }
@@ -229,6 +234,7 @@ internal sealed class TranscriptionService : IDisposable
         }
 
         // Not logged: interim text is user speech and arrives several times per second.
+        _latency.OnInterim();
         InterimResultUpdated?.Invoke(this, new InterimResultEventArgs(text));
     }
 
@@ -278,6 +284,7 @@ internal sealed class TranscriptionService : IDisposable
                     SpeakerId = speakerId
                 };
                 _logger.Log($"Transcribed segment ({text.Length} chars, speaker: {speakerId ?? "n/a"})");
+                _latency.OnFinal();
                 OnTranscriptionUpdated?.Invoke(this, new TranscriptionSegmentEventArgs(segment));
                 break;
 

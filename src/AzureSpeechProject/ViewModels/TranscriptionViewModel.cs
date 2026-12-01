@@ -41,6 +41,15 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
     /// <summary>Live translation of the phrase being spoken; cleared when the final translation arrives. Never saved.</summary>
     [Reactive] public partial string PartialTranslation { get; private set; } = string.Empty;
     [Reactive] public partial bool IsRecording { get; set; }
+
+    /// <summary>
+    /// True once the microphone has delivered its first audio. Wireless headsets stay silent for a few seconds after
+    /// Start; speech in that window is lost, so the recording overlay tells the user to wait until this turns true.
+    /// </summary>
+    [Reactive] public partial bool IsMicrophoneReady { get; private set; }
+
+    /// <summary>Large prompt shown in the recording overlay ("Preparing microphone..." / "Listening - speak now").</summary>
+    [Reactive] public partial string RecordingHint { get; private set; } = string.Empty;
     [Reactive] public partial bool EnableTranslation { get; set; }
     [Reactive] public partial bool IncludeTimestamps { get; set; } = true;
     [Reactive] public partial bool DetectSpeakers { get; set; }
@@ -311,6 +320,8 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
         _recordingCts?.Dispose();
         _recordingCts = new CancellationTokenSource();
 
+        IsMicrophoneReady = false;
+        RecordingHint = "Preparing microphone... please wait";
         IsRecording = true;
         Status = "Initializing services...";
 
@@ -350,7 +361,19 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
                     _recordingCts.Token);
             }
 
+            Status = "Waiting for microphone...";
             await _audioCaptureService.StartCapturingAsync(_recordingCts.Token);
+
+            // Wireless headsets may need a few seconds before they send audio; anything said earlier is lost.
+            if (!await _audioCaptureService.WaitForMicrophoneReadyAsync(TimeoutConstants.FirstAudioTimeout, _recordingCts.Token))
+            {
+                RecordingHint = "The microphone is not sending audio - check the device";
+                Status = "⚠️ The microphone is not sending audio yet - check the device. Recording continues.";
+                return;
+            }
+
+            IsMicrophoneReady = true;
+            RecordingHint = "Listening - speak now";
 
             var featuresInfo = DetectSpeakers ? " (Speaker detection enabled)" : "";
             Status = $"Recording in progress... Speak now!{featuresInfo}";
@@ -421,6 +444,8 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
             _recordingCts = null;
             PartialTranscript = string.Empty;
             PartialTranslation = string.Empty;
+            IsMicrophoneReady = false;
+            RecordingHint = string.Empty;
             IsRecording = false;
             _isStopping = false;
         }

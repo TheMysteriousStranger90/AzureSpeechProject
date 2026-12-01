@@ -34,6 +34,7 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(saved.Channels, loaded.Channels);
         Assert.Equal(saved.OutputDirectory, loaded.OutputDirectory);
         Assert.Equal(saved.MicrophoneDeviceName, loaded.MicrophoneDeviceName);
+        Assert.Equal(MicrophoneStandbyMode.Always, loaded.MicrophoneStandby);
     }
 
     [Fact]
@@ -48,6 +49,7 @@ public sealed class SettingsServiceTests : IDisposable
 
         // Assert
         Assert.Equal(string.Empty, loaded.MicrophoneDeviceName);
+        Assert.Equal(MicrophoneStandbyMode.Automatic, loaded.MicrophoneStandby);
     }
 
     [Fact]
@@ -217,6 +219,42 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(sampleRate, loaded.SampleRate);
     }
 
+    [Theory]
+    [InlineData("\"keepMicrophoneReady\": true", nameof(MicrophoneStandbyMode.Always))]
+    [InlineData("\"keepMicrophoneReady\": false", nameof(MicrophoneStandbyMode.Automatic))]
+    [InlineData("\"microphoneStandby\": \"Never\"", nameof(MicrophoneStandbyMode.Never))]
+    [InlineData("\"microphoneStandby\": \"Always\", \"keepMicrophoneReady\": false", nameof(MicrophoneStandbyMode.Always))]
+    [InlineData("\"microphoneStandby\": \"Sometimes\"", nameof(MicrophoneStandbyMode.Automatic))]
+    public async Task LoadSettingsAsync_StandbySettingFromAnyVersion_MapsToStandbyMode(string jsonFragment, string expectedMode)
+    {
+        // Arrange: versions with the "Keep microphone ready" check box stored a bool; newer ones store the mode.
+        await File.WriteAllTextAsync(SettingsFile,
+            $"{{ \"region\": \"westeurope\", \"sampleRate\": 16000, \"bitsPerSample\": 16, \"channels\": 1, {jsonFragment} }}",
+            TestContext.Current.CancellationToken);
+        var service = CreateService();
+
+        // Act
+        var loaded = await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(Enum.Parse<MicrophoneStandbyMode>(expectedMode), loaded.MicrophoneStandby);
+    }
+
+    [Fact]
+    public async Task SaveSettingsAsync_StandbyMode_IsStoredAsReadableNameWithoutLegacyFlag()
+    {
+        // Arrange
+        var service = CreateService();
+
+        // Act
+        await service.SaveSettingsAsync(CreateSettings(), TestContext.Current.CancellationToken);
+
+        // Assert
+        var json = await File.ReadAllTextAsync(SettingsFile, TestContext.Current.CancellationToken);
+        Assert.Contains("\"microphoneStandby\": \"Always\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("keepMicrophoneReady", json, StringComparison.Ordinal);
+    }
+
     public void Dispose() => _directory.Dispose();
 
     private Task WriteSettingsFileAsync(int sampleRate, int bitsPerSample, int channels)
@@ -246,6 +284,7 @@ public sealed class SettingsServiceTests : IDisposable
         BitsPerSample = 16,
         Channels = 1,
         OutputDirectory = Path.Combine(_directory.Path, "Transcripts"),
-        MicrophoneDeviceName = "Headset Microphone (USB Audio)"
+        MicrophoneDeviceName = "Headset Microphone (USB Audio)",
+        MicrophoneStandby = MicrophoneStandbyMode.Always
     };
 }

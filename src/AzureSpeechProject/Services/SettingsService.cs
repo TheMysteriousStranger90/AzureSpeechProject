@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using AzureSpeechProject.Constants;
 using AzureSpeechProject.Interfaces;
 using AzureSpeechProject.Logger;
@@ -125,6 +126,7 @@ internal sealed class SettingsService : ISettingsService
                     AudioConstants.DefaultChannels, "channel count"),
                 OutputDirectory = settingsData.OutputDirectory ?? string.Empty,
                 MicrophoneDeviceName = settingsData.MicrophoneDeviceName ?? string.Empty,
+                MicrophoneStandby = ParseStandbyMode(settingsData),
                 Key = DecryptKey(settingsData.EncryptedKey)
             };
 
@@ -202,6 +204,7 @@ internal sealed class SettingsService : ISettingsService
                 Channels = settings.Channels,
                 OutputDirectory = settings.OutputDirectory ?? string.Empty,
                 MicrophoneDeviceName = settings.MicrophoneDeviceName ?? string.Empty,
+                MicrophoneStandby = settings.MicrophoneStandby.ToString(),
                 EncryptedKey = string.Empty
             };
 
@@ -296,6 +299,21 @@ internal sealed class SettingsService : ISettingsService
         return defaultValue;
     }
 
+    /// <summary>
+    /// Newer files store the mode by name. Files from the check-box version only have keepMicrophoneReady:
+    /// true means the user opted in (Always); false or missing becomes Automatic. Unknown names fall back to Automatic.
+    /// </summary>
+    private static MicrophoneStandbyMode ParseStandbyMode(SettingsData data)
+    {
+        if (Enum.TryParse<MicrophoneStandbyMode>(data.MicrophoneStandby, ignoreCase: true, out var mode) &&
+            Enum.IsDefined(mode))
+        {
+            return mode;
+        }
+
+        return data.KeepMicrophoneReady == true ? MicrophoneStandbyMode.Always : MicrophoneStandbyMode.Automatic;
+    }
+
     private static AppSettings CreateDefaultSettings()
     {
         return new AppSettings
@@ -320,5 +338,10 @@ internal sealed class SettingsService : ISettingsService
         public int Channels { get; set; }
         public string OutputDirectory { get; set; } = string.Empty;
         public string? MicrophoneDeviceName { get; set; }
+        public string? MicrophoneStandby { get; set; }
+
+        /// <summary>Legacy "Keep microphone ready" check box; read for migration, never written.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? KeepMicrophoneReady { get; set; }
     }
 }

@@ -84,6 +84,7 @@ A desktop application built with Avalonia UI that provides real-time speech reco
 
 3. **Audio Settings** (Optional)
     - **Microphone**: "Windows default input device" (follows Settings → System → Sound → Input) or a specific capture device. If the chosen device is unplugged, recording falls back to the Windows default.
+    - **Keep microphone ready**: *Automatic* (default) keeps Bluetooth microphones open between recordings, because Bluetooth headsets need a few seconds to start sending audio and the first words of a recording would otherwise be lost; *Always* does it for any microphone; *Never* opens the microphone only while recording. A microphone kept ready makes Windows show it as in use; audio outside a recording is discarded and never sent or saved. During a recording, start speaking when the dot in the recording overlay turns red.
     - **Sample Rate**: 16000 Hz (recommended) or 8000 Hz
     - **Bits Per Sample**: 16 bits
     - **Channels**: 1 (mono)

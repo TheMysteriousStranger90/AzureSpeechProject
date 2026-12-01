@@ -85,6 +85,8 @@
         <PackageReference Include="Microsoft.Extensions.Http"/>
         <PackageReference Include="NAudio.Core"/>
         <PackageReference Include="NAudio.WinMM"/>
+        <!-- Core Audio (MMDevice) properties: detects Bluetooth microphones for "Keep microphone ready". -->
+        <PackageReference Include="NAudio.Wasapi"/>
         <PackageReference Include="ReactiveUI.SourceGenerators" PrivateAssets="all"/>
         <PackageReference Include="System.Security.Cryptography.ProtectedData"/>
         <PackageReference Include="SonarAnalyzer.CSharp">
