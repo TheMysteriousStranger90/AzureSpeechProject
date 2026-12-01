@@ -31,6 +31,9 @@ internal sealed class TranslationService : IDisposable
 
     public event EventHandler<RecognitionFailedEventArgs>? RecognitionFailed;
 
+    /// <summary>Live translation of the phrase in progress (not saved; superseded by <see cref="OnTranslationUpdated"/>).</summary>
+    public event EventHandler<InterimResultEventArgs>? InterimResultUpdated;
+
     public TranslationService(ILogger logger, ISettingsService settingsService, AudioCaptureService audioCaptureService)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -81,6 +84,7 @@ internal sealed class TranslationService : IDisposable
             _audioStream = AudioInputStream.CreatePushStream(audioFormat);
             var audioConfig = AudioConfig.FromStreamInput(_audioStream);
             _recognizer = new TranslationRecognizer(config, audioConfig);
+            _recognizer.Recognizing += OnRecognizing;
             _recognizer.Recognized += OnRecognized;
             _recognizer.Canceled += OnCanceled;
             _recognizer.SessionStarted += OnSessionStarted;
@@ -183,8 +187,26 @@ internal sealed class TranslationService : IDisposable
         }
     }
 
+    private void OnRecognizing(object? sender, TranslationRecognitionEventArgs e)
+    {
+        if (_translationCts?.Token.IsCancellationRequested == true ||
+            !e.Result.Translations.TryGetValue(_targetLanguage, out var partialTranslation) ||
+            string.IsNullOrWhiteSpace(partialTranslation))
+        {
+            return;
+        }
+
+        // Not logged: interim text is user speech and arrives several times per second.
+        InterimResultUpdated?.Invoke(this, new InterimResultEventArgs(partialTranslation));
+    }
+
     private void OnRecognized(object? sender, TranslationRecognitionEventArgs e)
     {
+        if (e.Result.Reason == ResultReason.NoMatch)
+        {
+            _logger.Log($"Translation: no speech recognized ({NoMatchDetails.FromResult(e.Result).Reason}, {e.Result.Duration.TotalSeconds:F1} s of audio)");
+        }
+
         if (_translationCts?.Token.IsCancellationRequested == true ||
             e.Result.Reason != ResultReason.TranslatedSpeech ||
             !e.Result.Translations.TryGetValue(_targetLanguage, out var translatedText) ||
@@ -267,6 +289,7 @@ internal sealed class TranslationService : IDisposable
             return;
         }
 
+        _recognizer.Recognizing -= OnRecognizing;
         _recognizer.Recognized -= OnRecognized;
         _recognizer.Canceled -= OnCanceled;
         _recognizer.SessionStarted -= OnSessionStarted;

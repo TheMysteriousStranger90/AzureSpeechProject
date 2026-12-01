@@ -33,6 +33,9 @@ internal sealed class TranscriptionService : IDisposable
 
     public event EventHandler<RecognitionFailedEventArgs>? RecognitionFailed;
 
+    /// <summary>Live hypothesis for the phrase in progress (not saved; superseded by <see cref="OnTranscriptionUpdated"/>).</summary>
+    public event EventHandler<InterimResultEventArgs>? InterimResultUpdated;
+
     public TranscriptionService(
         ISettingsService settingsService,
         AudioCaptureService audioCapture,
@@ -78,6 +81,7 @@ internal sealed class TranscriptionService : IDisposable
             {
                 speechConfig.SetProperty(PropertyId.SpeechServiceResponse_DiarizeIntermediateResults, "true");
                 _conversationTranscriber = new ConversationTranscriber(speechConfig, audioConfig);
+                _conversationTranscriber.Transcribing += OnConversationTranscribing;
                 _conversationTranscriber.Transcribed += OnConversationTranscribed;
                 _conversationTranscriber.Canceled += OnConversationCanceled;
                 _conversationTranscriber.SessionStarted += OnSessionStarted;
@@ -89,6 +93,7 @@ internal sealed class TranscriptionService : IDisposable
             else
             {
                 _recognizer = new SpeechRecognizer(speechConfig, audioConfig);
+                _recognizer.Recognizing += OnRecognizing;
                 _recognizer.Recognized += OnRecognized;
                 _recognizer.Canceled += OnCanceled;
                 _recognizer.SessionStarted += OnSessionStarted;
@@ -211,11 +216,49 @@ internal sealed class TranscriptionService : IDisposable
         }
     }
 
-    private void OnRecognized(object? sender, SpeechRecognitionEventArgs e) =>
-        PublishSegment(e.Result.Reason, e.Result.Text, e.Result.Duration, speakerId: null);
+    private void OnRecognizing(object? sender, SpeechRecognitionEventArgs e) => PublishInterim(e.Result.Text);
 
-    private void OnConversationTranscribed(object? sender, ConversationTranscriptionEventArgs e) =>
+    private void OnConversationTranscribing(object? sender, ConversationTranscriptionEventArgs e) =>
+        PublishInterim(e.Result.Text);
+
+    private void PublishInterim(string text)
+    {
+        if (_transcriptionCts?.Token.IsCancellationRequested == true || string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        // Not logged: interim text is user speech and arrives several times per second.
+        InterimResultUpdated?.Invoke(this, new InterimResultEventArgs(text));
+    }
+
+    private void OnRecognized(object? sender, SpeechRecognitionEventArgs e)
+    {
+        LogUnrecognized(e.Result);
+        PublishSegment(e.Result.Reason, e.Result.Text, e.Result.Duration, speakerId: null);
+    }
+
+    private void OnConversationTranscribed(object? sender, ConversationTranscriptionEventArgs e)
+    {
+        LogUnrecognized(e.Result);
         PublishSegment(e.Result.Reason, e.Result.Text, e.Result.Duration, e.Result.SpeakerId);
+    }
+
+    /// <summary>
+    /// Why a phrase produced no text: NoMatch carries a reason (InitialSilenceTimeout = only silence,
+    /// InitialBabbleTimeout = only noise, NotRecognized = speech the model could not decode). Never logs text.
+    /// </summary>
+    private void LogUnrecognized(RecognitionResult result)
+    {
+        if (result.Reason == ResultReason.NoMatch)
+        {
+            _logger.Log($"No speech recognized ({NoMatchDetails.FromResult(result).Reason}, {result.Duration.TotalSeconds:F1} s of audio)");
+        }
+        else if (result.Reason == ResultReason.RecognizedSpeech && string.IsNullOrWhiteSpace(result.Text))
+        {
+            _logger.Log($"Speech detected but no text returned ({result.Duration.TotalSeconds:F1} s of audio)");
+        }
+    }
 
     private void PublishSegment(ResultReason reason, string text, TimeSpan duration, string? speakerId)
     {
@@ -239,7 +282,7 @@ internal sealed class TranscriptionService : IDisposable
                 break;
 
             case ResultReason.NoMatch:
-                _logger.Log(LogLevel.Debug, $"No speech was recognized in the audio segment");
+                // Already logged with its reason by LogUnrecognized.
                 break;
 
             default:
@@ -338,6 +381,7 @@ internal sealed class TranscriptionService : IDisposable
             return;
         }
 
+        _recognizer.Recognizing -= OnRecognizing;
         _recognizer.Recognized -= OnRecognized;
         _recognizer.Canceled -= OnCanceled;
         _recognizer.SessionStarted -= OnSessionStarted;
@@ -353,6 +397,7 @@ internal sealed class TranscriptionService : IDisposable
             return;
         }
 
+        _conversationTranscriber.Transcribing -= OnConversationTranscribing;
         _conversationTranscriber.Transcribed -= OnConversationTranscribed;
         _conversationTranscriber.Canceled -= OnConversationCanceled;
         _conversationTranscriber.SessionStarted -= OnSessionStarted;

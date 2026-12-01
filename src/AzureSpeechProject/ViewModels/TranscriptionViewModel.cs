@@ -34,6 +34,12 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
 
     [Reactive] public partial string CurrentTranscript { get; private set; } = string.Empty;
     [Reactive] public partial string CurrentTranslation { get; private set; } = string.Empty;
+
+    /// <summary>Live hypothesis for the phrase being spoken; cleared when the final phrase arrives. Never saved.</summary>
+    [Reactive] public partial string PartialTranscript { get; private set; } = string.Empty;
+
+    /// <summary>Live translation of the phrase being spoken; cleared when the final translation arrives. Never saved.</summary>
+    [Reactive] public partial string PartialTranslation { get; private set; } = string.Empty;
     [Reactive] public partial bool IsRecording { get; set; }
     [Reactive] public partial bool EnableTranslation { get; set; }
     [Reactive] public partial bool IncludeTimestamps { get; set; } = true;
@@ -164,6 +170,26 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
                     ex => _logger.Log($"Error in translation subscription: {ex.Message}"))
                 .DisposeWith(disposables);
 
+            Observable.FromEventPattern<EventHandler<InterimResultEventArgs>, InterimResultEventArgs>(
+                    h => _transcriptionService.InterimResultUpdated += h,
+                    h => _transcriptionService.InterimResultUpdated -= h)
+                .Select(e => e.EventArgs.Text)
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .Where(_ => IsRecording)
+                .Subscribe(text => PartialTranscript = text,
+                    ex => _logger.Log($"Error in interim transcription subscription: {ex.Message}"))
+                .DisposeWith(disposables);
+
+            Observable.FromEventPattern<EventHandler<InterimResultEventArgs>, InterimResultEventArgs>(
+                    h => _translationService.InterimResultUpdated += h,
+                    h => _translationService.InterimResultUpdated -= h)
+                .Select(e => e.EventArgs.Text)
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .Where(_ => IsRecording)
+                .Subscribe(text => PartialTranslation = text,
+                    ex => _logger.Log($"Error in interim translation subscription: {ex.Message}"))
+                .DisposeWith(disposables);
+
             Observable.Merge(
                     Observable.FromEventPattern<EventHandler<RecognitionFailedEventArgs>, RecognitionFailedEventArgs>(
                         h => _transcriptionService.RecognitionFailed += h,
@@ -239,6 +265,7 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
     {
         _document.Segments.Add(e.Segment);
         CurrentTranscript += e.Segment.ToFormattedString(IncludeTimestamps) + Environment.NewLine;
+        PartialTranscript = string.Empty;
 
         if (!IsRecording)
         {
@@ -262,6 +289,7 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
 
         _translationDocument.Segments.Add(segment);
         CurrentTranslation += segment.ToFormattedString(IncludeTimestamps) + Environment.NewLine;
+        PartialTranslation = string.Empty;
     }
 
     private void RefreshDisplay()
@@ -391,6 +419,8 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
             await (_recordingCts?.CancelAsync() ?? Task.CompletedTask);
             _recordingCts?.Dispose();
             _recordingCts = null;
+            PartialTranscript = string.Empty;
+            PartialTranslation = string.Empty;
             IsRecording = false;
             _isStopping = false;
         }
@@ -453,6 +483,8 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
     {
         CurrentTranscript = string.Empty;
         CurrentTranslation = string.Empty;
+        PartialTranscript = string.Empty;
+        PartialTranslation = string.Empty;
         _document = new TranscriptionDocument();
         _translationDocument = new TranscriptionDocument();
         Status = "Ready to record";

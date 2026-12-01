@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:AzureSpeechProject.ViewModels"
              xmlns:converters="using:AzureSpeechProject.Converters"
+             xmlns:behaviors="using:AzureSpeechProject.Behaviors"
              xmlns:rxui="using:ReactiveUI.Avalonia"
              mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="720"
              x:Class="AzureSpeechProject.Views.TranscriptionView"
@@ -78,15 +79,25 @@
                     <Border Grid.Row="0" Classes="transcript-header">
                         <TextBlock Text="Original Speech (English)" />
                     </Border>
-                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                        <TextBox Text="{Binding CurrentTranscript, Mode=OneWay}"
-                                 IsReadOnly="True"
-                                 TextWrapping="Wrap"
-                                 AcceptsReturn="True"
-                                 Margin="8"
-                                 Background="White"
-                                 Padding="8"
-                                 BorderThickness="0" />
+                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                                  behaviors:AutoScrollBehavior.IsEnabled="True">
+                        <StackPanel>
+                            <TextBox Text="{Binding CurrentTranscript, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     AcceptsReturn="True"
+                                     Margin="8,8,8,0"
+                                     Background="White"
+                                     Padding="8"
+                                     BorderThickness="0" />
+                            <!-- Live hypothesis for the phrase being spoken; replaced by the final text after a pause. -->
+                            <TextBlock Text="{Binding PartialTranscript}"
+                                       IsVisible="{Binding PartialTranscript, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       TextWrapping="Wrap"
+                                       FontStyle="Italic"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       Margin="16,0,16,8" />
+                        </StackPanel>
                     </ScrollViewer>
                 </Grid>
             </Border>
@@ -119,15 +130,25 @@
                     <ScrollViewer Grid.Row="1"
                                   HorizontalScrollBarVisibility="Disabled"
                                   VerticalScrollBarVisibility="Auto"
-                                  IsVisible="{Binding EnableTranslation}">
-                        <TextBox Text="{Binding CurrentTranslation, Mode=OneWay}"
-                                 IsReadOnly="True"
-                                 TextWrapping="Wrap"
-                                 AcceptsReturn="True"
-                                 Margin="8"
-                                 Background="White"
-                                 Padding="8"
-                                 BorderThickness="0" />
+                                  IsVisible="{Binding EnableTranslation}"
+                                  behaviors:AutoScrollBehavior.IsEnabled="True">
+                        <StackPanel>
+                            <TextBox Text="{Binding CurrentTranslation, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     AcceptsReturn="True"
+                                     Margin="8,8,8,0"
+                                     Background="White"
+                                     Padding="8"
+                                     BorderThickness="0" />
+                            <!-- Live hypothesis for the phrase being spoken; replaced by the final text after a pause. -->
+                            <TextBlock Text="{Binding PartialTranslation}"
+                                       IsVisible="{Binding PartialTranslation, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       TextWrapping="Wrap"
+                                       FontStyle="Italic"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       Margin="16,0,16,8" />
+                        </StackPanel>
                     </ScrollViewer>
                 </Grid>
             </Border>

@@ -83,6 +83,7 @@ A desktop application built with Avalonia UI that provides real-time speech reco
     - Use the Show/Hide button to verify your key entry
 
 3. **Audio Settings** (Optional)
+    - **Microphone**: "Windows default input device" (follows Settings → System → Sound → Input) or a specific capture device. If the chosen device is unplugged, recording falls back to the Windows default.
     - **Sample Rate**: 16000 Hz (recommended) or 8000 Hz
     - **Bits Per Sample**: 16 bits
     - **Channels**: 1 (mono)

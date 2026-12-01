@@ -9,4 +9,7 @@ internal sealed record AppSettings
     public int BitsPerSample { get; set; } = 16;
     public int Channels { get; set; } = 1;
     public string OutputDirectory { get; set; } = string.Empty;
+
+    /// <summary>WinMM capture device name; empty means the Windows default input device.</summary>
+    public string MicrophoneDeviceName { get; set; } = string.Empty;
 }

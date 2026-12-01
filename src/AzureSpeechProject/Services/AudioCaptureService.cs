@@ -10,6 +10,7 @@ internal sealed class AudioCaptureService : IDisposable
 {
     private readonly ILogger _logger;
     private readonly ISettingsService _settingsService;
+    private readonly IAudioInputDeviceService _inputDevices;
     private WaveInEvent? _waveIn;
     private bool _isCapturing;
     private bool _disposed;
@@ -17,10 +18,20 @@ internal sealed class AudioCaptureService : IDisposable
     private CancellationTokenSource? _captureCts;
     private long _totalBytesProcessed;
 
-    public AudioCaptureService(ILogger logger, ISettingsService settingsService)
+    // Level diagnostics (NAudio callback thread only): per-second Debug line plus a summary when capture stops.
+    private const double SpeechLevelDbfs = -40.0;
+    private int _bytesPerSecond;
+    private int _windowBytes;
+    private double _windowPeakDbfs = AudioLevelMeter.SilenceDbfs;
+    private double _recordingPeakDbfs = AudioLevelMeter.SilenceDbfs;
+    private int _measuredSeconds;
+    private int _loudSeconds;
+
+    public AudioCaptureService(ILogger logger, ISettingsService settingsService, IAudioInputDeviceService inputDevices)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+        _inputDevices = inputDevices ?? throw new ArgumentNullException(nameof(inputDevices));
         _logger.Log("AudioCaptureService initialized");
     }
 
@@ -42,8 +53,11 @@ internal sealed class AudioCaptureService : IDisposable
 
             var settings = await _settingsService.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
 
+            var (deviceNumber, deviceName) = SelectDevice(settings.MicrophoneDeviceName);
+
             _waveIn = new WaveInEvent
             {
+                DeviceNumber = deviceNumber,
                 WaveFormat = new WaveFormat(settings.SampleRate, settings.BitsPerSample, settings.Channels),
                 BufferMilliseconds = AudioConstants.BufferMilliseconds
             };
@@ -53,6 +67,7 @@ internal sealed class AudioCaptureService : IDisposable
 
             _captureCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _totalBytesProcessed = 0;
+            ResetLevelDiagnostics(_waveIn.WaveFormat.AverageBytesPerSecond);
 
             _logger.Log("🎤 Attempting to start microphone...");
 
@@ -61,7 +76,8 @@ internal sealed class AudioCaptureService : IDisposable
                 _waveIn.StartRecording();
                 _isCapturing = true;
                 _logger.Log(
-                    $"✅ Audio capture started: {settings.SampleRate}Hz, {settings.BitsPerSample}-bit, {settings.Channels} channel(s)");
+                    $"✅ Audio capture started on '{deviceName}': " +
+                    $"{settings.SampleRate}Hz, {settings.BitsPerSample}-bit, {settings.Channels} channel(s)");
             }
             catch (NAudio.MmException mmEx)
             {
@@ -136,6 +152,8 @@ internal sealed class AudioCaptureService : IDisposable
             CleanupCapture();
 
             _logger.Log($"✅ Audio capture stopped. Total bytes processed: {_totalBytesProcessed}");
+            _logger.Log(
+                $"🔊 Audio level summary: peak {_recordingPeakDbfs:F1} dBFS, {_loudSeconds} of {_measuredSeconds} s above {SpeechLevelDbfs:F0} dBFS");
         }
         catch (OperationCanceledException)
         {
@@ -166,6 +184,7 @@ internal sealed class AudioCaptureService : IDisposable
             var audioData = e.Buffer.AsSpan(0, e.BytesRecorded).ToArray();
 
             Interlocked.Add(ref _totalBytesProcessed, e.BytesRecorded);
+            TrackLevel(audioData);
 
             AudioCaptured?.Invoke(this, new AudioCapturedEventArgs(audioData));
         }
@@ -192,6 +211,58 @@ internal sealed class AudioCaptureService : IDisposable
         {
             _logger.Log($"❌ Recording stopped due to error: {e.Exception.Message}");
         }
+    }
+
+    private (int DeviceNumber, string DeviceName) SelectDevice(string preferredDeviceName)
+    {
+        var connected = _inputDevices.GetInputDeviceNames();
+        var deviceNumber = MicrophoneSelector.Resolve(preferredDeviceName, connected);
+
+        if (deviceNumber != MicrophoneSelector.SystemDefaultDeviceNumber)
+        {
+            return (deviceNumber, connected[deviceNumber]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(preferredDeviceName))
+        {
+            _logger.Log(LogLevel.Warning,
+                $"⚠️ Selected microphone '{preferredDeviceName}' is not connected, using the Windows default input device");
+        }
+
+        return (MicrophoneSelector.SystemDefaultDeviceNumber, "Windows default input device");
+    }
+
+    private void ResetLevelDiagnostics(int bytesPerSecond)
+    {
+        _bytesPerSecond = bytesPerSecond;
+        _windowBytes = 0;
+        _windowPeakDbfs = AudioLevelMeter.SilenceDbfs;
+        _recordingPeakDbfs = AudioLevelMeter.SilenceDbfs;
+        _measuredSeconds = 0;
+        _loudSeconds = 0;
+    }
+
+    private void TrackLevel(byte[] pcm16)
+    {
+        var level = AudioLevelMeter.Measure(pcm16);
+        _windowPeakDbfs = Math.Max(_windowPeakDbfs, level.PeakDbfs);
+        _recordingPeakDbfs = Math.Max(_recordingPeakDbfs, level.PeakDbfs);
+        _windowBytes += pcm16.Length;
+
+        if (_bytesPerSecond <= 0 || _windowBytes < _bytesPerSecond)
+        {
+            return;
+        }
+
+        _measuredSeconds++;
+        if (_windowPeakDbfs >= SpeechLevelDbfs)
+        {
+            _loudSeconds++;
+        }
+
+        _logger.Log(LogLevel.Debug, $"Audio level: peak {_windowPeakDbfs:F1} dBFS");
+        _windowBytes = 0;
+        _windowPeakDbfs = AudioLevelMeter.SilenceDbfs;
     }
 
     private void CleanupCapture()

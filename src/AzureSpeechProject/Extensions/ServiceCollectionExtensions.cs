@@ -20,6 +20,7 @@ internal static class ServiceCollectionExtensions
         services.AddSingleton<IMicrophonePermissionService, MicrophonePermissionService>();
 
         // Audio and Speech Services
+        services.AddSingleton<IAudioInputDeviceService, AudioInputDeviceService>();
         services.AddSingleton<AudioCaptureService>();
         services.AddSingleton<TranscriptionService>();
         services.AddSingleton<TranslationService>();

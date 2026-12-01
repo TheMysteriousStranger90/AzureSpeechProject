@@ -124,6 +124,7 @@ internal sealed class SettingsService : ISettingsService
                 Channels = SupportedOrDefault(settingsData.Channels, AudioConstants.SupportedChannels,
                     AudioConstants.DefaultChannels, "channel count"),
                 OutputDirectory = settingsData.OutputDirectory ?? string.Empty,
+                MicrophoneDeviceName = settingsData.MicrophoneDeviceName ?? string.Empty,
                 Key = DecryptKey(settingsData.EncryptedKey)
             };
 
@@ -200,6 +201,7 @@ internal sealed class SettingsService : ISettingsService
                 BitsPerSample = settings.BitsPerSample,
                 Channels = settings.Channels,
                 OutputDirectory = settings.OutputDirectory ?? string.Empty,
+                MicrophoneDeviceName = settings.MicrophoneDeviceName ?? string.Empty,
                 EncryptedKey = string.Empty
             };
 
@@ -317,5 +319,6 @@ internal sealed class SettingsService : ISettingsService
         public int BitsPerSample { get; set; }
         public int Channels { get; set; }
         public string OutputDirectory { get; set; } = string.Empty;
+        public string? MicrophoneDeviceName { get; set; }
     }
 }

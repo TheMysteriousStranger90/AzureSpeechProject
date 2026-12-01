@@ -33,6 +33,21 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(saved.BitsPerSample, loaded.BitsPerSample);
         Assert.Equal(saved.Channels, loaded.Channels);
         Assert.Equal(saved.OutputDirectory, loaded.OutputDirectory);
+        Assert.Equal(saved.MicrophoneDeviceName, loaded.MicrophoneDeviceName);
+    }
+
+    [Fact]
+    public async Task LoadSettingsAsync_FileFromOlderVersionWithoutMicrophone_UsesSystemDefaultMicrophone()
+    {
+        // Arrange
+        await WriteSettingsFileAsync(sampleRate: 16000, bitsPerSample: 16, channels: 1);
+        var service = CreateService();
+
+        // Act
+        var loaded = await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(string.Empty, loaded.MicrophoneDeviceName);
     }
 
     [Fact]
@@ -230,6 +245,7 @@ public sealed class SettingsServiceTests : IDisposable
         SampleRate = 16000,
         BitsPerSample = 16,
         Channels = 1,
-        OutputDirectory = Path.Combine(_directory.Path, "Transcripts")
+        OutputDirectory = Path.Combine(_directory.Path, "Transcripts"),
+        MicrophoneDeviceName = "Headset Microphone (USB Audio)"
     };
 }

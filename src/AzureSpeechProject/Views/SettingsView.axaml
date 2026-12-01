@@ -109,31 +109,38 @@
                         </Grid>
 
                         <TextBlock Classes="description"
-                                   Text="Configure audio capture settings. Only formats supported by Azure Speech Services are listed." />
+                                   Text="Choose the microphone and capture format. Only formats supported by Azure Speech Services are listed." />
 
-                        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" Margin="0,8">
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Sample Rate:" VerticalAlignment="Center"
+                        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,8">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Microphone:" VerticalAlignment="Center"
                                        Margin="0,0,16,0" />
-                            <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding SampleRates}"
-                                      SelectedItem="{Binding SelectedSampleRate}" MinWidth="150"
-                                      HorizontalAlignment="Left" />
-                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Hz" VerticalAlignment="Center"
-                                       Margin="8,0,0,0" />
+                            <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding AvailableMicrophones}"
+                                      SelectedItem="{Binding SelectedMicrophone}" MinWidth="320"
+                                      HorizontalAlignment="Left"
+                                      ToolTip.Tip="Device used for recording. The Windows default follows Settings → System → Sound → Input." />
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Bits Per Sample:" VerticalAlignment="Center"
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Sample Rate:" VerticalAlignment="Center"
                                        Margin="0,12,16,0" />
-                            <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding BitsPerSample}"
-                                      SelectedItem="{Binding SelectedBitsPerSample}" MinWidth="150"
+                            <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding SampleRates}"
+                                      SelectedItem="{Binding SelectedSampleRate}" MinWidth="150"
                                       HorizontalAlignment="Left" Margin="0,12,0,0" />
-                            <TextBlock Grid.Row="1" Grid.Column="2" Text="bits" VerticalAlignment="Center"
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="Hz" VerticalAlignment="Center"
                                        Margin="8,12,0,0" />
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Channels:" VerticalAlignment="Center"
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Bits Per Sample:" VerticalAlignment="Center"
                                        Margin="0,12,16,0" />
-                            <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Channels}"
+                            <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding BitsPerSample}"
+                                      SelectedItem="{Binding SelectedBitsPerSample}" MinWidth="150"
+                                      HorizontalAlignment="Left" Margin="0,12,0,0" />
+                            <TextBlock Grid.Row="2" Grid.Column="2" Text="bits" VerticalAlignment="Center"
+                                       Margin="8,12,0,0" />
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Channels:" VerticalAlignment="Center"
+                                       Margin="0,12,16,0" />
+                            <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Channels}"
                                       SelectedItem="{Binding SelectedChannels}" MinWidth="150"
                                       HorizontalAlignment="Left" Margin="0,12,0,0" />
-                            <TextBlock Grid.Row="2" Grid.Column="2" Text="(mono)"
+                            <TextBlock Grid.Row="3" Grid.Column="2" Text="(mono)"
                                        VerticalAlignment="Center" Margin="8,12,0,0" />
                         </Grid>
 

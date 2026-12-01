@@ -16,6 +16,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
 {
     private readonly ILogger _logger;
     private readonly ISettingsService _settingsService;
+    private readonly IAudioInputDeviceService _inputDevices;
     private CancellationTokenSource? _operationCts;
     private bool _disposed;
     private bool _isLoadingSettings;
@@ -41,6 +42,12 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
     [Reactive] public partial int SelectedChannels { get; set; } = AudioConstants.DefaultChannels;
     public IReadOnlyList<int> Channels { get; } = AudioConstants.SupportedChannels;
 
+    /// <summary>First entry of <see cref="AvailableMicrophones"/>; saved as an empty device name.</summary>
+    public const string SystemDefaultMicrophone = "Windows default input device";
+
+    [Reactive] public partial IReadOnlyList<string> AvailableMicrophones { get; private set; } = [SystemDefaultMicrophone];
+    [Reactive] public partial string SelectedMicrophone { get; set; } = SystemDefaultMicrophone;
+
     [Reactive] public partial string OutputDirectory { get; set; } = string.Empty;
 
     [Reactive] public partial bool AreCredentialsSaved { get; private set; }
@@ -50,10 +57,11 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
     public ReactiveCommand<Unit, Unit> BrowseCommand { get; }
     public ReactiveCommand<Unit, Unit> ToggleShowKeyCommand { get; }
 
-    public SettingsViewModel(ILogger logger, ISettingsService settingsService)
+    public SettingsViewModel(ILogger logger, ISettingsService settingsService, IAudioInputDeviceService inputDevices)
     {
         _logger = logger;
         _settingsService = settingsService;
+        _inputDevices = inputDevices;
 
         SaveCommand = ReactiveCommand.CreateFromTask(SaveSettingsAsync);
         ResetCommand = ReactiveCommand.CreateFromTask(ResetSettingsAsync);
@@ -110,6 +118,24 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
         });
     }
 
+    /// <summary>
+    /// Re-reads connected microphones every time settings load (each time the tab opens), so a headset plugged in
+    /// later shows up. A saved device that is currently unplugged stays in the list so the choice is not lost.
+    /// </summary>
+    private void LoadMicrophones(string savedDeviceName)
+    {
+        IReadOnlyList<string> connected = _inputDevices.GetInputDeviceNames();
+        var hasSavedDevice = !string.IsNullOrWhiteSpace(savedDeviceName);
+        var savedIsMissing = hasSavedDevice && !connected.Contains(savedDeviceName, StringComparer.Ordinal);
+
+        AvailableMicrophones = savedIsMissing
+            ? [SystemDefaultMicrophone, .. connected, savedDeviceName]
+            : [SystemDefaultMicrophone, .. connected];
+        SelectedMicrophone = hasSavedDevice ? savedDeviceName : SystemDefaultMicrophone;
+
+        _logger.Log(LogLevel.Debug, $"Microphones found: {connected.Count}, selected: '{SelectedMicrophone}'");
+    }
+
     private async Task<bool> AreCredentialsSavedAsync(string region, string key, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(region) || string.IsNullOrWhiteSpace(key))
@@ -137,6 +163,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
             SelectedSampleRate = settings.SampleRate;
             SelectedBitsPerSample = settings.BitsPerSample;
             SelectedChannels = settings.Channels;
+            LoadMicrophones(settings.MicrophoneDeviceName);
 
             if (!string.IsNullOrWhiteSpace(settings.OutputDirectory))
             {
@@ -201,7 +228,8 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
                 SampleRate = SelectedSampleRate,
                 BitsPerSample = SelectedBitsPerSample,
                 Channels = SelectedChannels,
-                OutputDirectory = OutputDirectory
+                OutputDirectory = OutputDirectory,
+                MicrophoneDeviceName = SelectedMicrophone == SystemDefaultMicrophone ? string.Empty : SelectedMicrophone
             };
 
             await _settingsService.SaveSettingsAsync(settings, saveCts.Token);
