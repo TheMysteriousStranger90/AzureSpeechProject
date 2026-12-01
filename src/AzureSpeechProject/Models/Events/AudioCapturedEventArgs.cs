@@ -7,6 +7,4 @@
 internal sealed class AudioCapturedEventArgs(ReadOnlyMemory<byte> audioData) : EventArgs
 {
     public ReadOnlyMemory<byte> AudioData { get; } = audioData;
-
-    public int Length => AudioData.Length;
 }

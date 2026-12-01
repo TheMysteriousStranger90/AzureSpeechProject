@@ -32,9 +32,4 @@ internal static class ServiceCollectionExtensions
         services.AddTransient<TranscriptionViewModel>();
         services.AddTransient<SettingsViewModel>();
     }
-
-    public static void AddCommonWindows(this IServiceCollection collection)
-    {
-        collection.AddTransient<MainWindow>();
-    }
 }

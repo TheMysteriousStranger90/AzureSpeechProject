@@ -18,7 +18,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
     private CancellationTokenSource? _initializationCts;
     private bool _disposed;
 
-    public ViewModelActivator Activator { get; } = new ViewModelActivator();
+    public ViewModelActivator Activator { get; } = new();
 
     [Reactive] public partial string StatusMessage { get; set; } = "Initializing...";
     [Reactive] public partial TranscriptionViewModel TranscriptionViewModel { get; set; }
@@ -30,7 +30,6 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
 
     public ReactiveCommand<Unit, Unit> MinimizeCommand { get; }
     public ReactiveCommand<Unit, Unit> MaximizeCommand { get; }
-    public ReactiveCommand<Unit, Unit> CloseCommand { get; }
 
     public MainWindowViewModel(
         ILogger logger,
@@ -49,7 +48,6 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
 
         MinimizeCommand = ReactiveCommand.Create(ExecuteMinimize);
         MaximizeCommand = ReactiveCommand.Create(ExecuteMaximize);
-        CloseCommand = ReactiveCommand.Create(() => { });
 
         try
         {

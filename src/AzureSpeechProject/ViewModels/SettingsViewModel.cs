@@ -22,7 +22,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
 
     private static readonly TimeSpan CredentialsCheckDelay = TimeSpan.FromMilliseconds(300);
 
-    public ViewModelActivator Activator { get; } = new ViewModelActivator();
+    public ViewModelActivator Activator { get; } = new();
 
     [Reactive] public partial string Region { get; set; } = string.Empty;
     [Reactive] public partial string Key { get; set; } = string.Empty;

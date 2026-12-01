@@ -57,8 +57,6 @@ internal static class Program
         services.AddCommonServices();
 
         services.AddCommonViewModels();
-
-        services.AddCommonWindows();
     }
 
     public static AppBuilder BuildAvaloniaApp()

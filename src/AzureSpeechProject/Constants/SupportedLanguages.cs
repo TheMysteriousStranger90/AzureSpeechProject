@@ -17,8 +17,8 @@ internal static class SupportedLanguages
         };
 
     public static readonly IReadOnlyList<string> TranslationLanguages =
-        LanguageNames.Keys.ToList();
+        [.. LanguageNames.Keys];
 
     public static readonly IReadOnlyList<string> SpeechRecognitionLanguages =
-        new List<string> { "en-US" };
+        ["en-US"];
 }

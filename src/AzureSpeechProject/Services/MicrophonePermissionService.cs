@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using AzureSpeechProject.Interfaces;
+﻿using AzureSpeechProject.Interfaces;
 using AzureSpeechProject.Logger;
 using Microsoft.Win32;
 using NAudio.Wave;
@@ -53,31 +52,6 @@ internal sealed class MicrophonePermissionService : IMicrophonePermissionService
         }
 
         return Task.FromResult(true);
-    }
-
-    public Task OpenPrivacySettingsAsync()
-    {
-        try
-        {
-            _logger.Log("Opening Windows Microphone Privacy Settings...");
-#pragma warning disable S4036 // "ms-settings:" is a URI protocol handler resolved by the shell, not an executable looked up via PATH, so PATH hijacking does not apply.
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "ms-settings:privacy-microphone",
-                UseShellExecute = true
-            });
-#pragma warning restore S4036
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.Log(LogLevel.Warning, $"Failed to open privacy settings: {ex.Message}");
-        }
-        catch (System.ComponentModel.Win32Exception ex)
-        {
-            _logger.Log(LogLevel.Warning, $"Win32 error opening privacy settings: {ex.Message}");
-        }
-
-        return Task.CompletedTask;
     }
 
     /// <summary>

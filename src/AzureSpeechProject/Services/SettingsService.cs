@@ -1,5 +1,4 @@
 ﻿using System.Globalization;
-using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using AzureSpeechProject.Constants;
@@ -50,8 +49,6 @@ internal sealed class SettingsService : ISettingsService
         _settingsFilePath = Path.Combine(settingsDirectory, "settings.json");
         _entropy = SecurityConstants.GetEntropy();
     }
-
-    public string SettingsFilePath => _settingsFilePath;
 
     /// <summary>
     /// Returns a copy of the current settings. The file is read and the key decrypted (DPAPI) only on the first call
@@ -271,13 +268,11 @@ internal sealed class SettingsService : ISettingsService
         }
     }
 
-    [SupportedOSPlatform("windows")]
     private byte[] EncryptData(byte[] data)
     {
         return ProtectedData.Protect(data, _entropy, DataProtectionScope.CurrentUser);
     }
 
-    [SupportedOSPlatform("windows")]
     private byte[] DecryptData(byte[] encryptedData)
     {
         return ProtectedData.Unprotect(encryptedData, _entropy, DataProtectionScope.CurrentUser);

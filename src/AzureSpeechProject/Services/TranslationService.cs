@@ -197,9 +197,7 @@ internal sealed class TranslationService : IDisposable
         _logger.Log($"Translated phrase ({_targetLanguage}, {translatedText.Length} chars)");
         OnTranslationUpdated?.Invoke(this, new TranslationResultEventArgs(new TranslationResult
         {
-            OriginalText = e.Result.Text,
             TranslatedText = translatedText,
-            TargetLanguage = _targetLanguage,
             Timestamp = DateTime.Now,
             Duration = e.Result.Duration
         }));

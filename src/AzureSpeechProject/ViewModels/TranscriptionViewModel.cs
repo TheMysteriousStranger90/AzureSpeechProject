@@ -53,7 +53,7 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
     public ReactiveCommand<Unit, Unit> SaveCommand { get; }
     public ReactiveCommand<Unit, Unit> ClearCommand { get; }
 
-    public ViewModelActivator Activator { get; } = new ViewModelActivator();
+    public ViewModelActivator Activator { get; } = new();
 
     public bool CanSave => _canSave.Value;
     public bool CanClear => _canClear.Value;
@@ -309,7 +309,6 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
                 Language = settings.SpeechLanguage,
                 EnableProfanityFilter = true,
                 EnableWordLevelTimestamps = true,
-                IncludeTimestamps = IncludeTimestamps,
                 DetectSpeakers = DetectSpeakers
             };
 
