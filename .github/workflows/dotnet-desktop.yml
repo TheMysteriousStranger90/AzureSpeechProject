@@ -10,7 +10,7 @@ on:
     workflow_dispatch:
 
 env:
-    DOTNET_VERSION: '9.0.x'
+    DOTNET_VERSION: '10.0.x'
     SOLUTION_NAME: 'AzureSpeechProject.slnx'
     PROJECT_PATH: 'src/AzureSpeechProject/AzureSpeechProject.csproj'
     ARTIFACT_NAME: 'AzureSpeechProject'
@@ -94,14 +94,14 @@ jobs:
 
             -   name: Run Unit Tests
                 if: matrix.configuration == 'Release'
+                # Microsoft.Testing.Platform runner (opted in via global.json "test.runner")
                 run: |
-                    dotnet test ${{ env.SOLUTION_NAME }} `
+                    dotnet test --solution ${{ env.SOLUTION_NAME }} `
                       --configuration ${{ matrix.configuration }} `
                       --no-build `
-                      --verbosity normal `
-                      --logger "trx;LogFileName=test-results.trx" `
+                      --report-xunit-trx `
+                      --report-xunit-trx-filename test-results.trx `
                       --results-directory ./TestResults
-                continue-on-error: true
 
             -   name: Upload Test Results
                 if: always() && matrix.configuration == 'Release'

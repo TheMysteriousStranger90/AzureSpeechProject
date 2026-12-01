@@ -12,4 +12,12 @@
         <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
         <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     </PropertyGroup>
+
+    <!-- The app ships only for win-x64 (WinMM capture via NAudio, DPAPI), so every assembly in the solution,
+         including tests that call into it, is Windows-only (satisfies CA1416). -->
+    <ItemGroup>
+        <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+            <_Parameter1>windows</_Parameter1>
+        </AssemblyAttribute>
+    </ItemGroup>
 </Project>

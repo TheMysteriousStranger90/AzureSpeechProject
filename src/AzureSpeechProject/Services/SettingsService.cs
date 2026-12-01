@@ -30,15 +30,22 @@ internal sealed class SettingsService : ISettingsService
     };
 
     public SettingsService(ILogger logger)
+        : this(logger, PathConstants.AppDataFolder)
+    {
+    }
+
+    /// <summary>
+    /// Stores settings in <paramref name="settingsDirectory"/> instead of the per-user AppData folder (used by tests).
+    /// Not public, so the DI container keeps using the AppData constructor.
+    /// </summary>
+    internal SettingsService(ILogger logger, string settingsDirectory)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        ArgumentException.ThrowIfNullOrWhiteSpace(settingsDirectory);
 
-        if (!Directory.Exists(PathConstants.AppDataFolder))
-        {
-            Directory.CreateDirectory(PathConstants.AppDataFolder);
-        }
+        Directory.CreateDirectory(settingsDirectory);
 
-        _settingsFilePath = Path.Combine(PathConstants.AppDataFolder, "settings.json");
+        _settingsFilePath = Path.Combine(settingsDirectory, "settings.json");
         _entropy = SecurityConstants.GetEntropy();
     }
 

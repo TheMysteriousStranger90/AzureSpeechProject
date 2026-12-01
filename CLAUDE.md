@@ -15,7 +15,12 @@ AzioSpeech is a .NET 10 desktop application built with **Avalonia** using MVVM (
 - **System.Security.Cryptography.ProtectedData**: DPAPI encryption of settings and secrets at rest
 - **Custom logger**: `AzureSpeechProject.Logger.ILogger` / `FileLogger`, not `Microsoft.Extensions.Logging`
 - **Publishing**: self-contained single-file win-x64, ReadyToRun (composite), **no trimming / no Native AOT**, MSIX via `CreateMSIX.ps1`
-- **Testing**: no test project yet. Add one at `tests/AzureSpeechProject.Tests` (xUnit v3) for view model and service tests.
+- **Testing**: `tests/AzureSpeechProject.Tests`, xUnit v3 on **Microsoft.Testing.Platform** (opted in via `global.json` → `test.runner`). It sees the app's internals through `InternalsVisibleTo`.
+  - Use real implementations plus small fakes from `TestDoubles/`: `RecordingLogger` and `TempDirectory`.
+  - Services that touch the file system get an `internal` constructor that takes a directory (see `SettingsService`).
+  - Pass `TestContext.Current.CancellationToken` to async calls.
+  - Public test methods can't take `internal` types as theory parameters, so pass enum names and `Enum.Parse` them.
+  - `tests/.editorconfig` disables CA1707 for `Method_Scenario_Expected` names.
 
 ## Build Settings (Directory.Build.props)
 
@@ -43,7 +48,7 @@ src/
     Program.cs                   # BuildAvaloniaApp, DI container, single-instance check
     ViewLocator.cs
 tests/
-  AzureSpeechProject.Tests/      # xUnit v3 (planned)
+  AzureSpeechProject.Tests/      # xUnit v3 (MTP): Models/, Services/, TestDoubles/
 ```
 
 DI lifetimes: core and speech services are **singletons**, and view models and `MainWindow` are **transient**. Check `get_di_registrations` before adding a service, and watch for captive dependencies.
@@ -132,7 +137,7 @@ Load these dotnet-agent-kit skills for context:
 ```bash
 # Build / test
 dotnet build AzureSpeechProject.slnx
-dotnet test AzureSpeechProject.slnx
+dotnet test --solution AzureSpeechProject.slnx    # MTP; add --report-xunit-trx for a TRX report
 
 # Run
 dotnet run --project src/AzureSpeechProject

@@ -9,4 +9,7 @@
   <Folder Name="/src/">
     <Project Path="src/AzureSpeechProject/AzureSpeechProject.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AzureSpeechProject.Tests/AzureSpeechProject.Tests.csproj" />
+  </Folder>
 </Solution>

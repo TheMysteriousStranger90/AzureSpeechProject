@@ -93,11 +93,8 @@
         </PackageReference>
     </ItemGroup>
 
-    <!-- The app ships only for win-x64 (WinMM capture via NAudio, DPAPI), so the whole assembly is Windows-only (satisfies CA1416). -->
     <ItemGroup>
-        <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
-            <_Parameter1>windows</_Parameter1>
-        </AssemblyAttribute>
+        <InternalsVisibleTo Include="AzureSpeechProject.Tests"/>
     </ItemGroup>
 
     <ItemGroup>
