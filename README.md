@@ -191,6 +191,11 @@ Bohdan Harabadzhyu
 
 [![Download AzureSpeechProject](https://a.fsdn.com/con/app/sf-download-button)](https://sourceforge.net/projects/azurespeechproject/files/latest/download)
 
+## Article on Habr
+
+A detailed walkthrough of how this application is built (in Russian):
+[Голос в текст, текст в перевод: строим десктопное приложение для распознавания речи с Azure Speech SDK и NAudio](https://habr.com/ru/articles/1034136/)
+
 ## YouTube Review
 <details>
 <summary>📺 Watch Video Review</summary>
