@@ -61,3 +61,5 @@ package/
 
 output/
 
+# Local AI assistant instructions (not part of the repository)
+CLAUDE.md

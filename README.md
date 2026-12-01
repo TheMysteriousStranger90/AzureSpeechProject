@@ -83,13 +83,15 @@ A desktop application built with Avalonia UI that provides real-time speech reco
     - Use the Show/Hide button to verify your key entry
 
 3. **Audio Settings** (Optional)
-    - **Sample Rate**: 16000 Hz (recommended for Azure)
-    - **Bits Per Sample**: 16 bits (recommended)
-    - **Channels**: 1 (mono, recommended)
+    - **Microphone**: "Windows default input device" (follows Settings → System → Sound → Input) or a specific capture device. If the chosen device is unplugged, recording falls back to the Windows default.
+    - **Keep microphone ready**: *Automatic* (default) keeps Bluetooth microphones open between recordings, because Bluetooth headsets need a few seconds to start sending audio and the first words of a recording would otherwise be lost; *Always* does it for any microphone; *Never* opens the microphone only while recording. A microphone kept ready makes Windows show it as in use; audio outside a recording is discarded and never sent or saved. During a recording, start speaking when the dot in the recording overlay turns red.
+    - **Sample Rate**: 16000 Hz (recommended) or 8000 Hz
+    - **Bits Per Sample**: 16 bits
+    - **Channels**: 1 (mono)
 
 4. **Output Directory**
     - Click "Browse..." to select where transcripts will be saved
-    - Default: `Documents/Azure Speech Services/Transcripts`
+    - Default: `Documents\AzioSpeechRecognitionAndTranslation\Transcripts`
 
 5. **Save Settings**
     - Click "Save Settings" to store your configuration
@@ -97,12 +99,19 @@ A desktop application built with Avalonia UI that provides real-time speech reco
 ### Advanced Configuration
 
 #### Audio Quality Settings
-For optimal Azure Speech Services performance:
-- **Sample Rate**: 16 kHz (16000 Hz)
-- **Bit Depth**: 16-bit
-- **Channels**: Mono (1 channel)
+Azure Speech audio streams accept only 16-bit mono PCM at 8 kHz or 16 kHz, so the Settings tab offers just those
+formats. 16 kHz gives the best recognition quality. Unsupported values from older versions are reset to 16 kHz,
+16-bit, mono when the settings are loaded.
 
-Higher quality settings may not improve accuracy and will use more bandwidth.
+#### Files and Locations
+| What | Where |
+|------|-------|
+| Settings (Azure key encrypted with Windows DPAPI) | `%APPDATA%\AzureSpeechProject\settings.json` |
+| Application logs (one file per day) | `%LOCALAPPDATA%\AzioSpeech\Logs\azure_speech_yyyyMMdd.log` |
+| Crash reports | `%LOCALAPPDATA%\AzioSpeech\Logs\crash_*.log` |
+| Transcripts (default, configurable) | `Documents\AzioSpeechRecognitionAndTranslation\Transcripts` |
+
+Logs never contain the Azure key or the recognized text.
 
 #### Supported Languages
 - **Speech Recognition**: English (en-US)
@@ -168,7 +177,7 @@ Contributions are welcome. Please fork the repository and create a pull request 
 
 ## Author
 
-Bohdan Harabadzhyu
+Bohdan Harabadzhyu (Bogdan Garabagiu)
 
 ## License
 
@@ -183,6 +192,11 @@ Bohdan Harabadzhyu
 ## SourceForge
 
 [![Download AzureSpeechProject](https://a.fsdn.com/con/app/sf-download-button)](https://sourceforge.net/projects/azurespeechproject/files/latest/download)
+
+## Article on Habr
+
+A detailed walkthrough of how this application is built (in Russian):
+[Голос в текст, текст в перевод: строим десктопное приложение для распознавания речи с Azure Speech SDK и NAudio](https://habr.com/ru/articles/1034136/)
 
 ## YouTube Review
 <details>

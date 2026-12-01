@@ -1,0 +1,12 @@
+﻿using ReactiveUI.Avalonia;
+using AzureSpeechProject.ViewModels;
+
+namespace AzureSpeechProject.Views;
+
+internal sealed partial class TranscriptionView : ReactiveUserControl<TranscriptionViewModel>
+{
+    public TranscriptionView()
+    {
+        InitializeComponent();
+    }
+}
