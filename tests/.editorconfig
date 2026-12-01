@@ -1,0 +1,3 @@
+[*.cs]
+# Test names follow MethodName_Scenario_ExpectedResult (.claude/rules/testing.md); the underscores are intentional.
+dotnet_diagnostic.CA1707.severity = none
