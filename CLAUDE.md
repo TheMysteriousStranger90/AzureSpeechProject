@@ -26,20 +26,24 @@ AzioSpeech is a .NET 10 desktop application built with **Avalonia** using MVVM (
 ## Architecture
 
 ```
-AzureSpeechProject/              # single project (AssemblyName: AzioSpeech)
-  Constants/                     # static constant classes (audio, paths, timeouts, languages...)
-  Converters/                    # Avalonia IValueConverter / IMultiValueConverter
-  Extensions/                    # ServiceCollectionExtensions: AddCommonServices / ViewModels / Windows
-  Interfaces/                    # service abstractions (ISettingsService, INetworkStatusService...)
-  Logger/                        # custom ILogger + FileLogger
-  Models/                        # settings, transcription models; Models/Events/ for EventArgs
-  Services/                      # audio capture, transcription, translation, settings, files, single-instance
-  ViewModels/                    # MainWindowViewModel (shell), TranscriptionViewModel, SettingsViewModel
-  Views/                         # MainWindow, TranscriptionView, SettingsView (.axaml + thin .axaml.cs)
-  Styles/                        # Styles.axaml
-  App.axaml(.cs)                 # receives the ServiceProvider; creates MainWindow
-  Program.cs                     # BuildAvaloniaApp, DI container, single-instance check
-  ViewLocator.cs
+AzureSpeechProject.slnx          # solution; Directory.Build.props / Directory.Packages.props / global.json at root
+src/
+  AzureSpeechProject/            # single app project (AssemblyName: AzioSpeech)
+    Constants/                   # static constant classes (audio, paths, timeouts, languages...)
+    Converters/                  # Avalonia IValueConverter / IMultiValueConverter
+    Extensions/                  # ServiceCollectionExtensions: AddCommonServices / ViewModels / Windows
+    Interfaces/                  # service abstractions (ISettingsService, INetworkStatusService...)
+    Logger/                      # custom ILogger + FileLogger
+    Models/                      # settings, transcription models; Models/Events/ for EventArgs
+    Services/                    # audio capture, transcription, translation, settings, files, single-instance
+    ViewModels/                  # MainWindowViewModel (shell), TranscriptionViewModel, SettingsViewModel
+    Views/                       # MainWindow, TranscriptionView, SettingsView (.axaml + thin .axaml.cs)
+    Styles/                      # Styles.axaml
+    App.axaml(.cs)               # receives the ServiceProvider; creates MainWindow
+    Program.cs                   # BuildAvaloniaApp, DI container, single-instance check
+    ViewLocator.cs
+tests/
+  AzureSpeechProject.Tests/      # xUnit v3 (planned)
 ```
 
 DI lifetimes: core and speech services are **singletons**, and view models and `MainWindow` are **transient**. Check `get_di_registrations` before adding a service, and watch for captive dependencies.
@@ -121,17 +125,17 @@ Load these dotnet-agent-kit skills for context:
 
 ```bash
 # Build / test
-dotnet build AzureSpeechProject.sln
-dotnet test AzureSpeechProject.sln
+dotnet build AzureSpeechProject.slnx
+dotnet test AzureSpeechProject.slnx
 
 # Run
-dotnet run --project AzureSpeechProject
+dotnet run --project src/AzureSpeechProject
 
 # Publish (self-contained single-file win-x64, ReadyToRun)
-dotnet publish AzureSpeechProject -c Release -r win-x64
+dotnet publish src/AzureSpeechProject -c Release -r win-x64
 
 # Format check (CI enforces this)
-dotnet format AzureSpeechProject.sln --verify-no-changes
+dotnet format AzureSpeechProject.slnx --verify-no-changes
 ```
 
 ## Workflow

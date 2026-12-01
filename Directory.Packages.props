@@ -14,14 +14,15 @@
     <!-- Dependency Injection -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
     <!-- Audio Processing -->
-    <PackageVersion Include="NAudio" Version="2.2.1" />
+    <PackageVersion Include="NAudio.Core" Version="2.4.0" />
+    <PackageVersion Include="NAudio.WinMM" Version="2.4.0" />
     <!-- Azure Cognitive Services -->
-    <PackageVersion Include="Microsoft.CognitiveServices.Speech" Version="1.47.0-beta.0.357883" />
+    <PackageVersion Include="Microsoft.CognitiveServices.Speech" Version="1.53.1" />
     <!-- Reactive Extensions -->
     <PackageVersion Include="ReactiveUI.Fody" Version="19.5.41" />
     <!-- System Libraries -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
     <!-- Code Analysis -->
-    <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.4.0.108396" />
+    <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.37.0.15768" />
   </ItemGroup>
 </Project>

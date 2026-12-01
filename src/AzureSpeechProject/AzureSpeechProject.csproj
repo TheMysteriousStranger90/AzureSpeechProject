@@ -83,7 +83,8 @@
         <PackageReference Include="Avalonia.ReactiveUI"/>
         <PackageReference Include="Microsoft.CognitiveServices.Speech"/>
         <PackageReference Include="Microsoft.Extensions.DependencyInjection"/>
-        <PackageReference Include="NAudio"/>
+        <PackageReference Include="NAudio.Core"/>
+        <PackageReference Include="NAudio.WinMM"/>
         <PackageReference Include="ReactiveUI.Fody"/>
         <PackageReference Include="System.Security.Cryptography.ProtectedData"/>
         <PackageReference Include="SonarAnalyzer.CSharp">
@@ -92,13 +93,20 @@
         </PackageReference>
     </ItemGroup>
 
+    <!-- The app ships only for win-x64 (WinMM capture via NAudio, DPAPI), so the whole assembly is Windows-only (satisfies CA1416). -->
+    <ItemGroup>
+        <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+            <_Parameter1>windows</_Parameter1>
+        </AssemblyAttribute>
+    </ItemGroup>
+
     <ItemGroup>
         <AvaloniaResource Include="Styles\**"/>
         <AvaloniaResource Include="Assets\**"/>
     </ItemGroup>
 
     <ItemGroup>
-        <None Include="..\README.md" Pack="true" PackagePath="\"/>
+        <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
     </ItemGroup>
 
 </Project>

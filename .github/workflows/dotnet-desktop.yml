@@ -11,8 +11,8 @@ on:
 
 env:
     DOTNET_VERSION: '9.0.x'
-    SOLUTION_NAME: 'AzureSpeechProject.sln'
-    PROJECT_PATH: 'AzureSpeechProject/AzureSpeechProject.csproj'
+    SOLUTION_NAME: 'AzureSpeechProject.slnx'
+    PROJECT_PATH: 'src/AzureSpeechProject/AzureSpeechProject.csproj'
     ARTIFACT_NAME: 'AzureSpeechProject'
 
 jobs:
@@ -115,7 +115,7 @@ jobs:
                 uses: actions/upload-artifact@v4
                 with:
                     name: Build-Artifacts-${{ matrix.configuration }}
-                    path: AzureSpeechProject/bin/${{ matrix.configuration }}
+                    path: src/AzureSpeechProject/bin/${{ matrix.configuration }}
                     retention-days: 7
 
     # ============================================
