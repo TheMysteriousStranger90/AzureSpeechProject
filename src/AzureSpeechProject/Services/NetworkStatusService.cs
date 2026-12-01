@@ -5,57 +5,65 @@ using AzureSpeechProject.Logger;
 
 namespace AzureSpeechProject.Services;
 
-internal sealed class NetworkStatusService : INetworkStatusService
+/// <summary>
+/// Checks whether the Azure Speech endpoint for the configured region is reachable over HTTPS. Any HTTP response,
+/// even 401/404, proves DNS, TLS and routing work; ICMP ping is often blocked on corporate networks and gave false
+/// "no internet" results. Registered as a typed <see cref="HttpClient"/> client via IHttpClientFactory.
+/// </summary>
+internal sealed class NetworkStatusService(HttpClient httpClient, ISettingsService settingsService, ILogger logger)
+    : INetworkStatusService
 {
-    private readonly ILogger _logger;
-
-    public NetworkStatusService(ILogger logger)
-    {
-        _logger = logger;
-    }
+    private const int MaxRegionLength = 64;
 
     public bool IsNetworkConnected()
     {
-        try
-        {
-            var isConnected = NetworkInterface.GetIsNetworkAvailable();
-            _logger.Log($"Network connection check: {isConnected}");
-            return isConnected;
-        }
-        catch (NetworkInformationException ex)
-        {
-            _logger.Log($"Error checking network connection: {ex.Message}");
-            throw;
-        }
+        var isConnected = NetworkInterface.GetIsNetworkAvailable();
+        logger.Log(LogLevel.Debug, $"Network connection check: {isConnected}");
+        return isConnected;
     }
 
     public async Task<bool> IsInternetAvailableAsync(CancellationToken cancellationToken = default)
     {
+        var settings = await settingsService.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+
+        if (!IsValidRegion(settings.Region))
+        {
+            logger.Log(LogLevel.Debug, "No valid Azure region configured, falling back to the network adapter state");
+            return IsNetworkConnected();
+        }
+
+        var endpoint = new Uri($"https://{settings.Region}.api.cognitive.microsoft.com/");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeoutConstants.ConnectivityCheckTimeout);
+
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            using var request = new HttpRequestMessage(HttpMethod.Head, endpoint);
+            using var response = await httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
 
-            using var ping = new Ping();
-
-            var reply = await ping.SendPingAsync(
-                NetworkConstants.ConnectivityTestHost,
-                TimeoutConstants.PingTimeoutMs).ConfigureAwait(false);
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var isAvailable = reply.Status == IPStatus.Success;
-            _logger.Log($"Internet connectivity check: {isAvailable} (Status: {reply.Status})");
-            return isAvailable;
+            logger.Log(LogLevel.Debug, $"Azure endpoint {endpoint.Host} reachable (HTTP {(int)response.StatusCode})");
+            return true;
         }
-        catch (OperationCanceledException)
+        catch (HttpRequestException ex)
         {
-            _logger.Log("Internet connectivity check was cancelled");
-            throw;
+            logger.Log(LogLevel.Warning, $"Azure endpoint {endpoint.Host} unreachable: {ex.Message}");
+            return false;
         }
-        catch (PingException ex)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.Log($"Ping failed - no internet connection: {ex.Message}");
+            logger.Log(LogLevel.Warning, $"Azure endpoint {endpoint.Host} did not answer within the timeout");
             return false;
         }
     }
+
+    /// <summary>
+    /// The region comes from user input and becomes part of a host name, so only plain Azure region names
+    /// (ASCII letters and digits, e.g. "westeurope") are accepted.
+    /// </summary>
+    private static bool IsValidRegion(string? region) =>
+        !string.IsNullOrEmpty(region) &&
+        region.Length <= MaxRegionLength &&
+        region.All(char.IsAsciiLetterOrDigit);
 }

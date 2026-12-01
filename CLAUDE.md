@@ -13,10 +13,17 @@ AzioSpeech is a .NET 10 desktop application built with **Avalonia** using MVVM (
 - **Microsoft.CognitiveServices.Speech**: recognition and translation
 - **NAudio**: microphone capture (Windows-only)
 - **System.Security.Cryptography.ProtectedData**: DPAPI encryption of settings and secrets at rest
-- **Custom logger**: `AzureSpeechProject.Logger.ILogger` / `FileLogger`, not `Microsoft.Extensions.Logging`
+- **Custom logger**: `AzureSpeechProject.Logger.ILogger` / `FileLogger`, not `Microsoft.Extensions.Logging`.
+  - `Log(LogLevel, string)` takes a level; `Log(string)` means Info. Minimum level is Debug in Debug builds and Info in Release.
+  - `FileLogger` only enqueues into a `Channel`, and a background task appends to `%LOCALAPPDATA%\AzioSpeech\Logs\azure_speech_yyyyMMdd.log`.
+  - Crashes go to `crash_*.log` in the same folder via `CrashLog`.
+  - Never log recognized text, the key or per-audio-chunk messages. Chatty diagnostics go to `LogLevel.Debug`.
+- **HTTP**: `IHttpClientFactory` (Microsoft.Extensions.Http) with typed clients. `NetworkStatusService` checks reachability with an HTTPS `HEAD` to `https://{region}.api.cognitive.microsoft.com/`; the region is validated first.
+- **Settings cache**: `SettingsService.LoadSettingsAsync` reads and decrypts once, then returns copies of the cached `AppSettings` record (`with { }`). `SaveSettingsAsync` replaces the cache. Loading never writes to disk.
 - **Publishing**: self-contained single-file win-x64, ReadyToRun (composite), **no trimming / no Native AOT**, MSIX via `CreateMSIX.ps1`
 - **Testing**: `tests/AzureSpeechProject.Tests`, xUnit v3 on **Microsoft.Testing.Platform** (opted in via `global.json` → `test.runner`). It sees the app's internals through `InternalsVisibleTo`.
-  - Use real implementations plus small fakes from `TestDoubles/`: `RecordingLogger` and `TempDirectory`.
+  - Use real implementations plus small fakes from `TestDoubles/`: `RecordingLogger`, `TempDirectory`, and `StubHttpMessageHandler` for the HTTP boundary.
+  - Use `FakeTimeProvider` (Microsoft.Extensions.TimeProvider.Testing) for time.
   - Services that touch the file system get an `internal` constructor that takes a directory (see `SettingsService`).
   - Pass `TestContext.Current.CancellationToken` to async calls.
   - Public test methods can't take `internal` types as theory parameters, so pass enum names and `Enum.Parse` them.
@@ -48,7 +55,7 @@ src/
     Program.cs                   # BuildAvaloniaApp, DI container, single-instance check
     ViewLocator.cs
 tests/
-  AzureSpeechProject.Tests/      # xUnit v3 (MTP): Models/, Services/, TestDoubles/
+  AzureSpeechProject.Tests/      # xUnit v3 (MTP): Logger/, Models/, Services/, TestDoubles/
 ```
 
 DI lifetimes: core and speech services are **singletons**, and view models and `MainWindow` are **transient**. Check `get_di_registrations` before adding a service, and watch for captive dependencies.

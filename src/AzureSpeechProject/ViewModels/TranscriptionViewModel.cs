@@ -268,7 +268,7 @@ internal sealed partial class TranscriptionViewModel : ReactiveObject, IActivata
     {
         CurrentTranscript = FormatSegments(_document);
         CurrentTranslation = FormatSegments(_translationDocument);
-        _logger.Log($"Transcript display refreshed with IncludeTimestamps={IncludeTimestamps}");
+        _logger.Log(LogLevel.Debug, $"Transcript display refreshed with IncludeTimestamps={IncludeTimestamps}");
     }
 
     private string FormatSegments(TranscriptionDocument document) =>

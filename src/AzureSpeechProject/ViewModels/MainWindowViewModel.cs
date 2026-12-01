@@ -65,7 +65,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
                         .Subscribe(state =>
                         {
                             MaximizeButtonIcon = state == WindowState.Maximized ? "🗗" : "🗖";
-                            _logger.Log($"Window state changed to: {state}");
+                            _logger.Log(LogLevel.Debug, $"Window state changed to: {state}");
                         })
                         .DisposeWith(disposables);
 
@@ -75,7 +75,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
                             {
                                 StatusMessage = "Loading settings...";
                                 await SettingsViewModel.LoadSettingsAsync(token);
-                                _logger.Log("Settings preloaded in MainWindowViewModel");
+                                _logger.Log(LogLevel.Debug, $"Settings preloaded in MainWindowViewModel");
                                 return true;
                             }
                             catch (OperationCanceledException)
@@ -120,7 +120,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
                             _ =>
                             {
                                 UpdateStatusMessage();
-                                _logger.Log($"Initial status set to: {StatusMessage}");
+                                _logger.Log(LogLevel.Debug, $"Initial status set to: {StatusMessage}");
                             },
                             ex =>
                             {
@@ -138,7 +138,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
                         .Subscribe(status =>
                         {
                             StatusMessage = status;
-                            _logger.Log($"Status updated from TranscriptionViewModel: {StatusMessage}");
+                            _logger.Log(LogLevel.Debug, $"Status updated from TranscriptionViewModel: {StatusMessage}");
                         })
                         .DisposeWith(disposables);
 
@@ -203,7 +203,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
     private void ExecuteMinimize()
     {
         CurrentWindowState = WindowState.Minimized;
-        _logger.Log("Window minimized via command");
+        _logger.Log(LogLevel.Debug, $"Window minimized via command");
     }
 
     private void ExecuteMaximize()
@@ -211,7 +211,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
         CurrentWindowState = CurrentWindowState == WindowState.Maximized
             ? WindowState.Normal
             : WindowState.Maximized;
-        _logger.Log($"Window state toggled to: {CurrentWindowState}");
+        _logger.Log(LogLevel.Debug, $"Window state toggled to: {CurrentWindowState}");
     }
 
     private void UpdateStatusMessage()
@@ -240,28 +240,28 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
             StatusMessage = "Ready to record";
         }
 
-        _logger.Log($"Status message updated to: {StatusMessage}");
+        _logger.Log(LogLevel.Debug, $"Status message updated to: {StatusMessage}");
     }
 
     private async Task<bool> CheckInternetConnectivity(CancellationToken cancellationToken)
     {
         try
         {
-            _logger.Log("Checking network connection...");
+            _logger.Log(LogLevel.Debug, $"Checking network connection...");
             if (!_networkStatusService.IsNetworkConnected())
             {
                 _logger.Log("No network connection detected");
                 return false;
             }
 
-            _logger.Log("Checking internet connectivity...");
+            _logger.Log(LogLevel.Debug, $"Checking internet connectivity...");
             var isAvailable = await _networkStatusService.IsInternetAvailableAsync(cancellationToken);
-            _logger.Log($"Internet connection available: {isAvailable}");
+            _logger.Log(LogLevel.Debug, $"Internet connection available: {isAvailable}");
             return isAvailable;
         }
         catch (OperationCanceledException)
         {
-            _logger.Log("Internet connectivity check was cancelled");
+            _logger.Log(LogLevel.Debug, $"Internet connectivity check was cancelled");
             throw;
         }
         catch (Exception ex)
@@ -275,9 +275,9 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
     {
         try
         {
-            _logger.Log("Checking microphone access...");
+            _logger.Log(LogLevel.Debug, $"Checking microphone access...");
             var hasAccess = await _microphonePermissionService.CheckMicrophonePermissionAsync(cancellationToken);
-            _logger.Log($"Microphone access: {hasAccess}");
+            _logger.Log(LogLevel.Debug, $"Microphone access: {hasAccess}");
             return hasAccess;
         }
         catch (OperationCanceledException)

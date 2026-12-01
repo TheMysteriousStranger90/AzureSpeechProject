@@ -15,6 +15,8 @@ internal sealed class SettingsService : ISettingsService
     private readonly ILogger _logger;
     private readonly string _settingsFilePath;
     private readonly byte[] _entropy;
+    private readonly Lock _cacheGate = new();
+    private Task<AppSettings?>? _cachedLoad;
 
     private static readonly JsonSerializerOptions JsonReadOptions = new()
     {
@@ -51,39 +53,68 @@ internal sealed class SettingsService : ISettingsService
 
     public string SettingsFilePath => _settingsFilePath;
 
+    /// <summary>
+    /// Returns a copy of the current settings. The file is read and the key decrypted (DPAPI) only on the first call
+    /// or after a failed read; later calls are served from memory until <see cref="SaveSettingsAsync"/> replaces them.
+    /// A missing file yields defaults without writing anything to disk.
+    /// </summary>
     public async Task<AppSettings> LoadSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Task<AppSettings?> load;
+        lock (_cacheGate)
+        {
+            // The shared read is not tied to one caller's token; each caller only stops waiting for it.
+            load = _cachedLoad ??= ReadFromDiskAsync();
+        }
+
+        AppSettings? settings;
+        try
+        {
+            settings = await load.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.Log(LogLevel.Debug, "Settings loading was cancelled");
+            throw;
+        }
+
+        if (settings is null)
+        {
+            // Read failed (corrupt file, IO or access error): don't cache, so the next call retries.
+            lock (_cacheGate)
+            {
+                if (ReferenceEquals(_cachedLoad, load))
+                {
+                    _cachedLoad = null;
+                }
+            }
+
+            return CreateDefaultSettings();
+        }
+
+        return settings with { };
+    }
+
+    private async Task<AppSettings?> ReadFromDiskAsync()
     {
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            _logger.Log($"🔐 Loading Azure Speech Service settings from: {_settingsFilePath}");
-            _logger.Log($"Settings file exists: {File.Exists(_settingsFilePath)}");
-
             if (!File.Exists(_settingsFilePath))
             {
-                _logger.Log("📋 Settings file not found, creating default settings");
-                var defaultSettings = CreateDefaultSettings();
-                await SaveSettingsAsync(defaultSettings, cancellationToken).ConfigureAwait(false);
-                return defaultSettings;
+                _logger.Log($"📋 Settings file not found at {_settingsFilePath}, using defaults");
+                return CreateDefaultSettings();
             }
 
-            var jsonContent = await File.ReadAllTextAsync(_settingsFilePath, cancellationToken).ConfigureAwait(false);
-            _logger.Log(
-                $"📄 Read settings file content (length: {jsonContent.Length.ToString(CultureInfo.InvariantCulture)} chars)");
-
-            cancellationToken.ThrowIfCancellationRequested();
-
+            var jsonContent = await File.ReadAllTextAsync(_settingsFilePath).ConfigureAwait(false);
             var settingsData = JsonSerializer.Deserialize<SettingsData>(jsonContent, JsonReadOptions);
 
             if (settingsData == null)
             {
-                _logger.Log("❌ Failed to deserialize settings, using defaults");
-                return CreateDefaultSettings();
+                _logger.Log(LogLevel.Warning, "❌ Failed to deserialize settings, using defaults");
+                return null;
             }
-
-            _logger.Log(
-                $"📊 Deserialized settings - Region: '{settingsData.Region}', HasEncryptedKey: {!string.IsNullOrEmpty(settingsData.EncryptedKey)}");
 
             var settings = new AppSettings
             {
@@ -96,64 +127,52 @@ internal sealed class SettingsService : ISettingsService
                 Channels = SupportedOrDefault(settingsData.Channels, AudioConstants.SupportedChannels,
                     AudioConstants.DefaultChannels, "channel count"),
                 OutputDirectory = settingsData.OutputDirectory ?? string.Empty,
-                Key = string.Empty
+                Key = DecryptKey(settingsData.EncryptedKey)
             };
 
-            if (!string.IsNullOrEmpty(settingsData.EncryptedKey))
-            {
-                if (OperatingSystem.IsWindows())
-                {
-                    try
-                    {
-                        var encryptedBytes = Convert.FromBase64String(settingsData.EncryptedKey);
-                        var decryptedBytes = DecryptData(encryptedBytes);
-                        settings.Key = Encoding.UTF8.GetString(decryptedBytes);
-                        _logger.Log("🔓 Azure Speech Service key decrypted successfully");
-                    }
-                    catch (CryptographicException ex)
-                    {
-                        _logger.Log($"❌ Failed to decrypt Azure Speech Service key: {ex.Message}");
-                        settings.Key = string.Empty;
-                    }
-                    catch (FormatException ex)
-                    {
-                        _logger.Log($"❌ Invalid encrypted key format: {ex.Message}");
-                        settings.Key = string.Empty;
-                    }
-                }
-                else
-                {
-                    _logger.Log("⚠️ Encryption not supported on this platform, key not decrypted");
-                }
-            }
-            else
-            {
-                _logger.Log("⚠️ No encrypted Azure Speech Service key found in settings");
-            }
-
             _logger.Log(
-                $"✅ Final settings loaded - OutputDirectory: '{settings.OutputDirectory}', KeyConfigured: {!string.IsNullOrEmpty(settings.Key)}");
+                $"✅ Settings loaded from {_settingsFilePath} - Region: '{settings.Region}', KeyConfigured: {!string.IsNullOrEmpty(settings.Key)}");
             return settings;
-        }
-        catch (OperationCanceledException)
-        {
-            _logger.Log("Settings loading was cancelled");
-            throw;
         }
         catch (JsonException ex)
         {
-            _logger.Log($"❌ JSON error loading Azure Speech Service settings: {ex.Message}");
-            return CreateDefaultSettings();
+            _logger.Log(LogLevel.Warning, $"❌ JSON error loading Azure Speech Service settings: {ex.Message}");
+            return null;
         }
         catch (IOException ex)
         {
-            _logger.Log($"❌ IO error loading Azure Speech Service settings: {ex.Message}");
-            return CreateDefaultSettings();
+            _logger.Log(LogLevel.Warning, $"❌ IO error loading Azure Speech Service settings: {ex.Message}");
+            return null;
         }
         catch (UnauthorizedAccessException ex)
         {
-            _logger.Log($"❌ Access denied loading Azure Speech Service settings: {ex.Message}");
-            return CreateDefaultSettings();
+            _logger.Log(LogLevel.Warning, $"❌ Access denied loading Azure Speech Service settings: {ex.Message}");
+            return null;
+        }
+    }
+
+    private string DecryptKey(string? encryptedKey)
+    {
+        if (string.IsNullOrEmpty(encryptedKey))
+        {
+            _logger.Log(LogLevel.Debug, "No encrypted Azure Speech Service key found in settings");
+            return string.Empty;
+        }
+
+        try
+        {
+            var decryptedBytes = DecryptData(Convert.FromBase64String(encryptedKey));
+            return Encoding.UTF8.GetString(decryptedBytes);
+        }
+        catch (CryptographicException ex)
+        {
+            _logger.Log(LogLevel.Warning, $"❌ Failed to decrypt Azure Speech Service key: {ex.Message}");
+            return string.Empty;
+        }
+        catch (FormatException ex)
+        {
+            _logger.Log(LogLevel.Warning, $"❌ Invalid encrypted key format: {ex.Message}");
+            return string.Empty;
         }
     }
 
@@ -164,9 +183,8 @@ internal sealed class SettingsService : ISettingsService
 
         try
         {
-            _logger.Log($"💾 Saving Azure Speech Service settings to: {_settingsFilePath}");
-            _logger.Log(
-                $"Settings to save - Region: '{settings.Region}', OutputDirectory: '{settings.OutputDirectory}', KeyProvided: {!string.IsNullOrEmpty(settings.Key)}");
+            _logger.Log(LogLevel.Debug,
+                $"Saving settings to {_settingsFilePath} - Region: '{settings.Region}', KeyProvided: {!string.IsNullOrEmpty(settings.Key)}");
 
             var settingsDirectory = Path.GetDirectoryName(_settingsFilePath);
             if (!string.IsNullOrEmpty(settingsDirectory) && !Directory.Exists(settingsDirectory))
@@ -190,57 +208,34 @@ internal sealed class SettingsService : ISettingsService
 
             if (!string.IsNullOrEmpty(settings.Key))
             {
-                if (OperatingSystem.IsWindows())
+                try
                 {
-                    try
-                    {
-                        var keyBytes = Encoding.UTF8.GetBytes(settings.Key);
-                        var encryptedKeyBytes = EncryptData(keyBytes);
-                        settingsData.EncryptedKey = Convert.ToBase64String(encryptedKeyBytes);
-                        _logger.Log("🔐 Azure Speech Service key encrypted successfully");
-                    }
-                    catch (CryptographicException ex)
-                    {
-                        _logger.Log($"❌ Failed to encrypt Azure Speech Service key: {ex.Message}");
-                        throw new InvalidOperationException("Failed to encrypt Azure Speech Service credentials", ex);
-                    }
+                    settingsData.EncryptedKey = Convert.ToBase64String(EncryptData(Encoding.UTF8.GetBytes(settings.Key)));
                 }
-                else
+                catch (CryptographicException ex)
                 {
-                    _logger.Log("⚠️ Encryption not supported on this platform, key not encrypted");
+                    _logger.Log(LogLevel.Error, $"❌ Failed to encrypt Azure Speech Service key: {ex.Message}");
+                    throw new InvalidOperationException("Failed to encrypt Azure Speech Service credentials", ex);
                 }
-            }
-            else
-            {
-                _logger.Log("⚠️ No Azure Speech Service key provided, saving without encryption");
             }
 
             cancellationToken.ThrowIfCancellationRequested();
 
             var json = JsonSerializer.Serialize(settingsData, JsonWriteOptions);
-            _logger.Log("📝 Serialized settings data for Azure Speech Service");
-
             await File.WriteAllTextAsync(_settingsFilePath, json, cancellationToken).ConfigureAwait(false);
-            _logger.Log($"✅ Azure Speech Service settings file written to disk: {_settingsFilePath}");
-
-            if (File.Exists(_settingsFilePath))
-            {
-                var fileInfo = new FileInfo(_settingsFilePath);
-                _logger.Log(
-                    $"📊 Settings file confirmed - Size: {fileInfo.Length.ToString(CultureInfo.InvariantCulture)} bytes, LastWrite: {fileInfo.LastWriteTime.ToString(CultureInfo.CurrentCulture)}");
-            }
-            else
-            {
-                _logger.Log("❌ WARNING: Settings file was not created!");
-            }
 
             if (!string.IsNullOrEmpty(settings.OutputDirectory) && !Directory.Exists(settings.OutputDirectory))
             {
                 Directory.CreateDirectory(settings.OutputDirectory);
-                _logger.Log($"📁 Created Azure Speech Service output directory: {settings.OutputDirectory}");
+                _logger.Log($"📁 Created output directory: {settings.OutputDirectory}");
             }
 
-            _logger.Log("✅ Azure Speech Service settings saved successfully with encryption");
+            lock (_cacheGate)
+            {
+                _cachedLoad = Task.FromResult<AppSettings?>(settings with { });
+            }
+
+            _logger.Log($"✅ Settings saved to {_settingsFilePath}");
         }
         catch (OperationCanceledException)
         {

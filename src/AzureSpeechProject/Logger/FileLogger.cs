@@ -1,134 +1,140 @@
-﻿using System.Globalization;
-using Avalonia.Threading;
+﻿using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Threading.Channels;
+using AzureSpeechProject.Constants;
 
 namespace AzureSpeechProject.Logger;
 
+/// <summary>
+/// Appends log lines to a daily file (<c>azure_speech_yyyyMMdd.log</c>). <see cref="Log"/> only enqueues, so callers
+/// on the UI thread or Speech SDK callbacks never wait for disk I/O; a single background task drains the queue.
+/// </summary>
 internal sealed class FileLogger : ILogger, IDisposable
 {
-    private readonly ReaderWriterLockSlim _lock = new();
-    private string _logFilePath = string.Empty;
-    private string _cachedOutputDirectory = string.Empty;
-    private bool _disposed;
+#if DEBUG
+    private const LogLevel DefaultMinimumLevel = LogLevel.Debug;
+#else
+    private const LogLevel DefaultMinimumLevel = LogLevel.Info;
+#endif
+
+    private static readonly TimeSpan FlushTimeoutOnDispose = TimeSpan.FromSeconds(3);
+
+    private readonly Channel<LogEntry> _channel = Channel.CreateUnbounded<LogEntry>(
+        new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+
+    private readonly string _directory;
+    private readonly TimeProvider _timeProvider;
+    private readonly LogLevel _minimumLevel;
+    private readonly Task _writerTask;
+    private int _disposed;
 
     public FileLogger()
+        : this(PathConstants.LocalLogsDirectory, TimeProvider.System, DefaultMinimumLevel)
     {
-        UpdateLogPath();
     }
 
-    public void Log(string message)
+    /// <summary>Writes to <paramref name="directory"/> with an injectable clock (used by tests).</summary>
+    internal FileLogger(string directory, TimeProvider timeProvider, LogLevel minimumLevel)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
+        _directory = directory;
+        _timeProvider = timeProvider;
+        _minimumLevel = minimumLevel;
+        _writerTask = Task.Run(WriteLoopAsync);
+    }
+
+    public void Log(LogLevel level, string message)
+    {
+        if (level < _minimumLevel || Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _channel.Writer.TryWrite(new LogEntry(_timeProvider.GetLocalNow(), level, message));
+    }
+
+    private async Task WriteLoopAsync()
+    {
+        var reader = _channel.Reader;
+        var batch = new StringBuilder();
+
+        while (await reader.WaitToReadAsync().ConfigureAwait(false))
+        {
+            string? currentFile = null;
+
+            while (reader.TryRead(out var entry))
+            {
+                var file = GetFilePath(entry.Timestamp);
+                if (currentFile is not null && file != currentFile)
+                {
+                    await AppendAsync(currentFile, batch).ConfigureAwait(false);
+                    batch.Clear();
+                }
+
+                currentFile = file;
+                batch.Append(Format(entry)).Append(Environment.NewLine);
+            }
+
+            if (currentFile is not null)
+            {
+                await AppendAsync(currentFile, batch).ConfigureAwait(false);
+                batch.Clear();
+            }
+        }
+    }
+
+    private string GetFilePath(DateTimeOffset timestamp) =>
+        Path.Combine(_directory,
+            $"azure_speech_{timestamp.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.log");
+
+    private static string Format(LogEntry entry)
+    {
+        var level = entry.Level switch
+        {
+            LogLevel.Debug => "DBG",
+            LogLevel.Info => "INF",
+            LogLevel.Warning => "WRN",
+            LogLevel.Error => "ERR",
+            _ => "???"
+        };
+
+        return $"[{entry.Timestamp.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}] [{level}] {entry.Message}";
+    }
+
+    private async Task AppendAsync(string path, StringBuilder text)
+    {
         try
         {
-            _lock.EnterWriteLock();
-
-            var logEntry = $"[{DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}] {message}";
-
-            File.AppendAllText(_logFilePath, logEntry + Environment.NewLine);
-
-            Console.WriteLine(logEntry);
-
-            try
-            {
-                InvokeOnMainThread(() => { });
-            }
-            catch (InvalidOperationException)
-            {
-                // Main thread not available, ignore
-            }
+            Directory.CreateDirectory(_directory);
+            await File.AppendAllTextAsync(path, text.ToString()).ConfigureAwait(false);
         }
         catch (IOException ex)
         {
-            Console.WriteLine($"IO Error writing to log: {ex.Message}");
+            Trace.WriteLine($"FileLogger could not write to {path}: {ex.Message}");
         }
         catch (UnauthorizedAccessException ex)
         {
-            Console.WriteLine($"Access denied writing to log: {ex.Message}");
-        }
-        finally
-        {
-            if (_lock.IsWriteLockHeld)
-            {
-                _lock.ExitWriteLock();
-            }
-        }
-    }
-
-    public void UpdateLogPathFromSettings(string outputDirectory)
-    {
-        if (_cachedOutputDirectory != outputDirectory)
-        {
-            _cachedOutputDirectory = outputDirectory;
-            UpdateLogPath();
-        }
-    }
-
-    private void UpdateLogPath()
-    {
-        try
-        {
-            string? parentDir;
-
-            if (!string.IsNullOrWhiteSpace(_cachedOutputDirectory))
-            {
-                parentDir = Path.GetDirectoryName(_cachedOutputDirectory);
-                if (string.IsNullOrEmpty(parentDir))
-                {
-                    parentDir = _cachedOutputDirectory;
-                }
-            }
-            else
-            {
-                parentDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                    "Azure Speech Services");
-            }
-
-            var logsDirectory = Path.Combine(parentDir, "Logs");
-
-            if (!Directory.Exists(logsDirectory))
-            {
-                Directory.CreateDirectory(logsDirectory);
-            }
-
-            var date = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            _logFilePath = Path.Combine(logsDirectory, $"azure_speech_{date}.log");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error updating log path: {ex.Message}");
-            var tempLogsDir = Path.Combine(Path.GetTempPath(), "AzureSpeechLogs");
-            if (!Directory.Exists(tempLogsDir))
-            {
-                Directory.CreateDirectory(tempLogsDir);
-            }
-
-            var date = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            _logFilePath = Path.Combine(tempLogsDir, $"azure_speech_{date}.log");
-        }
-    }
-
-    private static void InvokeOnMainThread(Action action)
-    {
-        if (Dispatcher.UIThread.CheckAccess())
-        {
-            action();
-        }
-        else
-        {
-            Dispatcher.UIThread.Post(action);
+            Trace.WriteLine($"FileLogger has no access to {path}: {ex.Message}");
         }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _lock.Dispose();
-        _disposed = true;
+        _channel.Writer.TryComplete();
+
+        // Justification: Dispose runs once, when the DI container is torn down at process exit. A bounded wait is the
+        // only way to flush queued lines before the process ends; there is no UI or SynchronizationContext to deadlock.
+        if (!_writerTask.Wait(FlushTimeoutOnDispose))
+        {
+            Trace.WriteLine("FileLogger did not finish flushing before shutdown.");
+        }
     }
 }

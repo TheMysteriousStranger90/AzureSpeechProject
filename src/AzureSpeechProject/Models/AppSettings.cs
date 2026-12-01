@@ -1,6 +1,6 @@
 ﻿namespace AzureSpeechProject.Models;
 
-internal sealed class AppSettings
+internal sealed record AppSettings
 {
     public string Region { get; set; } = string.Empty;
     public string Key { get; set; } = string.Empty;

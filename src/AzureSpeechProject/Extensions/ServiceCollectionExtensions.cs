@@ -16,7 +16,7 @@ internal static class ServiceCollectionExtensions
 
         // Core Services
         services.AddSingleton<ISettingsService, SettingsService>();
-        services.AddSingleton<INetworkStatusService, NetworkStatusService>();
+        services.AddHttpClient<INetworkStatusService, NetworkStatusService>();
         services.AddSingleton<IMicrophonePermissionService, MicrophonePermissionService>();
 
         // Audio and Speech Services

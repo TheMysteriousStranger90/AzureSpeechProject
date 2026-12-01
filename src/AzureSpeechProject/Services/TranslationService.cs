@@ -1,4 +1,5 @@
-﻿using AzureSpeechProject.Interfaces;
+﻿using AzureSpeechProject.Extensions;
+using AzureSpeechProject.Interfaces;
 using AzureSpeechProject.Logger;
 using AzureSpeechProject.Models;
 using AzureSpeechProject.Models.Events;
@@ -166,7 +167,7 @@ internal sealed class TranslationService : IDisposable
 
         try
         {
-            _audioStream.Write(e.GetAudioDataArray());
+            _audioStream.Write(e.AudioData);
         }
         catch (ObjectDisposedException ex)
         {

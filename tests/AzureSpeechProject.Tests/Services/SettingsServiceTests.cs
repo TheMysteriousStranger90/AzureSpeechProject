@@ -53,7 +53,7 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadSettingsAsync_WhenFileMissing_CreatesFileWithDefaults()
+    public async Task LoadSettingsAsync_WhenFileMissing_ReturnsDefaultsWithoutCreatingFile()
     {
         // Arrange
         var service = CreateService();
@@ -62,13 +62,62 @@ public sealed class SettingsServiceTests : IDisposable
         var loaded = await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.True(File.Exists(SettingsFile));
+        Assert.False(File.Exists(SettingsFile));
         Assert.Equal(string.Empty, loaded.Region);
         Assert.Equal(string.Empty, loaded.Key);
         Assert.Equal(AudioConstants.DefaultSampleRate, loaded.SampleRate);
         Assert.Equal(AudioConstants.DefaultBitsPerSample, loaded.BitsPerSample);
         Assert.Equal(AudioConstants.DefaultChannels, loaded.Channels);
         Assert.Equal(PathConstants.DefaultOutputDirectory, loaded.OutputDirectory);
+    }
+
+    [Fact]
+    public async Task LoadSettingsAsync_CalledAgain_ReturnsCachedSettingsWithoutRereadingFile()
+    {
+        // Arrange
+        var service = CreateService();
+        await WriteSettingsFileAsync(sampleRate: 16000, bitsPerSample: 16, channels: 1);
+        await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(SettingsFile, "{ \"region\": \"changed-on-disk\" }",
+            TestContext.Current.CancellationToken);
+
+        // Act
+        var second = await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal("westeurope", second.Region);
+    }
+
+    [Fact]
+    public async Task LoadSettingsAsync_CallerMutatesResult_DoesNotChangeCachedSettings()
+    {
+        // Arrange
+        var service = CreateService();
+        await service.SaveSettingsAsync(CreateSettings(), TestContext.Current.CancellationToken);
+        var first = await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        first.Region = "mutated";
+        var second = await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal("westeurope", second.Region);
+    }
+
+    [Fact]
+    public async Task LoadSettingsAsync_AfterSave_ReturnsSavedSettingsEvenIfFileIsGone()
+    {
+        // Arrange
+        var service = CreateService();
+        await service.SaveSettingsAsync(CreateSettings(), TestContext.Current.CancellationToken);
+        File.Delete(SettingsFile);
+
+        // Act
+        var loaded = await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal("westeurope", loaded.Region);
+        Assert.Equal(SecretKey, loaded.Key);
     }
 
     [Fact]

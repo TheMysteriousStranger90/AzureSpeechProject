@@ -20,6 +20,8 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
     private bool _disposed;
     private bool _isLoadingSettings;
 
+    private static readonly TimeSpan CredentialsCheckDelay = TimeSpan.FromMilliseconds(300);
+
     public ViewModelActivator Activator { get; } = new ViewModelActivator();
 
     [Reactive] public partial string Region { get; set; } = string.Empty;
@@ -78,17 +80,25 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
                     ex => _logger.Log($"Error loading settings on activation: {ex.Message}"))
                 .DisposeWith(disposables);
 
+            // One subscription for the view's lifetime: wait until typing pauses, then compare with the saved
+            // (cached) settings. Switch drops a comparison that is still running when the user types again.
             Observable.CombineLatest(
                     this.WhenAnyValue(x => x.Region),
                     this.WhenAnyValue(x => x.Key),
-                    (region, key) => new { Region = region, Key = key })
+                    (region, key) => (Region: region, Key: key))
                 .Skip(1)
                 .Where(_ => !_isLoadingSettings)
-                .Subscribe(_ =>
-                {
-                    UpdateCredentialsSavedState();
-                    _logger.Log($"Settings changed - AreCredentialsSaved: {AreCredentialsSaved}");
-                })
+                .Throttle(CredentialsCheckDelay, RxSchedulers.TaskpoolScheduler)
+                .Select(credentials => Observable.FromAsync(ct => AreCredentialsSavedAsync(credentials.Region, credentials.Key, ct)))
+                .Switch()
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .Subscribe(
+                    saved =>
+                    {
+                        AreCredentialsSaved = saved;
+                        _logger.Log(LogLevel.Debug, $"Settings changed - AreCredentialsSaved: {saved}");
+                    },
+                    ex => _logger.Log(LogLevel.Warning, $"Error checking saved credentials: {ex.Message}"))
                 .DisposeWith(disposables);
 
             Disposable.Create(() =>
@@ -100,31 +110,15 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
         });
     }
 
-    private void UpdateCredentialsSavedState()
+    private async Task<bool> AreCredentialsSavedAsync(string region, string key, CancellationToken cancellationToken)
     {
-        var hasCredentials = !string.IsNullOrWhiteSpace(Region) && !string.IsNullOrWhiteSpace(Key);
-
-        if (!hasCredentials)
+        if (string.IsNullOrWhiteSpace(region) || string.IsNullOrWhiteSpace(key))
         {
-            AreCredentialsSaved = false;
-            _logger.Log("Credentials not configured");
-            return;
+            return false;
         }
 
-        Observable
-            .FromAsync(() => _settingsService.LoadSettingsAsync(CancellationToken.None))
-            .ObserveOn(RxSchedulers.MainThreadScheduler)
-            .Subscribe(
-                savedSettings =>
-                {
-                    var credentialsMatch = savedSettings.Region == Region && savedSettings.Key == Key;
-                    AreCredentialsSaved = credentialsMatch;
-                },
-                ex =>
-                {
-                    _logger.Log($"Error checking saved credentials: {ex.Message}");
-                    AreCredentialsSaved = false;
-                });
+        var saved = await _settingsService.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+        return saved.Region == region && saved.Key == key;
     }
 
     public async Task LoadSettingsAsync(CancellationToken cancellationToken = default)
@@ -135,7 +129,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
         {
             var settings = await _settingsService.LoadSettingsAsync(cancellationToken);
 
-            _logger.Log($"Loaded from service - OutputDirectory: '{settings.OutputDirectory}'");
+            _logger.Log(LogLevel.Debug, $"Loaded from service - OutputDirectory: '{settings.OutputDirectory}'");
 
             Region = settings.Region ?? string.Empty;
             Key = settings.Key ?? string.Empty;
@@ -155,7 +149,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
 
             var hasCredentials = !string.IsNullOrWhiteSpace(Region) && !string.IsNullOrWhiteSpace(Key);
             AreCredentialsSaved = hasCredentials;
-            _logger.Log($"Credentials loaded - AreCredentialsSaved: {AreCredentialsSaved}");
+            _logger.Log(LogLevel.Debug, $"Credentials loaded - AreCredentialsSaved: {AreCredentialsSaved}");
         }
         catch (OperationCanceledException)
         {
@@ -216,11 +210,6 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
             AreCredentialsSaved = hasCredentials;
 
             _logger.Log($"Settings saved - AreCredentialsSaved: {AreCredentialsSaved}");
-
-            if (_logger is FileLogger fileLogger)
-            {
-                fileLogger.UpdateLogPathFromSettings(OutputDirectory);
-            }
         }
         catch (OperationCanceledException)
         {

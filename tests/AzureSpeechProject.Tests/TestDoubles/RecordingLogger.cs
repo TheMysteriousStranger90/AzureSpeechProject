@@ -10,5 +10,5 @@ internal sealed class RecordingLogger : ILogger
 
     public IReadOnlyCollection<string> Messages => [.. _messages];
 
-    public void Log(string message) => _messages.Enqueue(message);
+    public void Log(LogLevel level, string message) => _messages.Enqueue(message);
 }

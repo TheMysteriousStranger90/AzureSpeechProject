@@ -162,8 +162,8 @@ internal sealed class AudioCaptureService : IDisposable
 
         try
         {
-            var audioData = new byte[e.BytesRecorded];
-            Array.Copy(e.Buffer, audioData, e.BytesRecorded);
+            // NAudio reuses e.Buffer for the next chunk, so take one private copy here; subscribers share it read-only.
+            var audioData = e.Buffer.AsSpan(0, e.BytesRecorded).ToArray();
 
             Interlocked.Add(ref _totalBytesProcessed, e.BytesRecorded);
 

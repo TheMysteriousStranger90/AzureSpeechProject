@@ -8,6 +8,7 @@
         <!-- TargetFramework, LangVersion, Nullable and analyzer settings live in Directory.Build.props -->
 
         <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
         <ApplicationIcon>./Assets/icon.ico</ApplicationIcon>
@@ -83,6 +84,7 @@
         <PackageReference Include="ReactiveUI.Avalonia"/>
         <PackageReference Include="Microsoft.CognitiveServices.Speech"/>
         <PackageReference Include="Microsoft.Extensions.DependencyInjection"/>
+        <PackageReference Include="Microsoft.Extensions.Http"/>
         <PackageReference Include="NAudio.Core"/>
         <PackageReference Include="NAudio.WinMM"/>
         <PackageReference Include="ReactiveUI.SourceGenerators" PrivateAssets="all"/>

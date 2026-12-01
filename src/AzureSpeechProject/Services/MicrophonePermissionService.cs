@@ -1,76 +1,58 @@
 ﻿using System.Diagnostics;
-using System.Runtime.InteropServices;
-using AzureSpeechProject.Constants;
 using AzureSpeechProject.Interfaces;
 using AzureSpeechProject.Logger;
+using Microsoft.Win32;
 using NAudio.Wave;
 
 namespace AzureSpeechProject.Services;
 
+/// <summary>
+/// Checks microphone availability without recording: the Windows privacy switches
+/// (Settings → Privacy &amp; security → Microphone) and the number of capture devices. Opening a real recording
+/// for the check lit up the Windows "microphone in use" indicator at every start and delayed startup.
+/// </summary>
 internal sealed class MicrophonePermissionService : IMicrophonePermissionService
 {
+    private const string DefaultConsentKeyPath =
+        @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+
+    private const string DeniedValue = "Deny";
+
     private readonly ILogger _logger;
+    private readonly string _consentKeyPath;
 
     public MicrophonePermissionService(ILogger logger)
+        : this(logger, DefaultConsentKeyPath)
     {
-        _logger = logger;
     }
 
-    public async Task<bool> CheckMicrophonePermissionAsync(CancellationToken cancellationToken = default)
+    /// <summary>Reads the consent switches from <paramref name="consentKeyPath"/> under HKCU (used by tests).</summary>
+    internal MicrophonePermissionService(ILogger logger, string consentKeyPath)
     {
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            _logger.Log("CheckMicrophonePermissionAsync called");
-            if (OperatingSystem.IsWindows())
-            {
-                return await CheckWindowsMicrophonePermissionAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            _logger.Log("Microphone permission check was cancelled");
-            throw;
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            _logger.Log($"Unauthorized access to microphone: {ex.Message}");
-            return false;
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.Log($"Invalid operation checking microphone: {ex.Message}");
-            return false;
-        }
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        ArgumentException.ThrowIfNullOrWhiteSpace(consentKeyPath);
+        _consentKeyPath = consentKeyPath;
     }
 
-    public async Task<bool> RequestMicrophonePermissionAsync(CancellationToken cancellationToken = default)
+    public Task<bool> CheckMicrophonePermissionAsync(CancellationToken cancellationToken = default)
     {
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
+        cancellationToken.ThrowIfCancellationRequested();
 
-            _logger.Log("RequestMicrophonePermissionAsync called");
-            return await CheckMicrophonePermissionAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
+        if (IsDeniedByPrivacySettings())
         {
-            _logger.Log("Microphone permission request was cancelled");
-            throw;
+            return Task.FromResult(false);
         }
-        catch (UnauthorizedAccessException ex)
+
+        var deviceCount = WaveInEvent.DeviceCount;
+        _logger.Log(LogLevel.Debug, $"Found {deviceCount} audio input device(s)");
+
+        if (deviceCount == 0)
         {
-            _logger.Log($"Unauthorized access requesting microphone: {ex.Message}");
-            return false;
+            _logger.Log(LogLevel.Warning, "No microphone devices found");
+            return Task.FromResult(false);
         }
-        catch (InvalidOperationException ex)
-        {
-            _logger.Log($"Invalid operation requesting microphone: {ex.Message}");
-            return false;
-        }
+
+        return Task.FromResult(true);
     }
 
     public Task OpenPrivacySettingsAsync()
@@ -88,207 +70,54 @@ internal sealed class MicrophonePermissionService : IMicrophonePermissionService
         }
         catch (InvalidOperationException ex)
         {
-            _logger.Log($"Failed to open privacy settings: {ex.Message}");
+            _logger.Log(LogLevel.Warning, $"Failed to open privacy settings: {ex.Message}");
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
-            _logger.Log($"Win32 error opening privacy settings: {ex.Message}");
+            _logger.Log(LogLevel.Warning, $"Win32 error opening privacy settings: {ex.Message}");
         }
 
         return Task.CompletedTask;
     }
 
-    private async Task<bool> CheckWindowsMicrophonePermissionAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// "Microphone access" (Value) is the per-user master switch; "Let desktop apps access your microphone"
+    /// (NonPackaged\Value) covers unpackaged Win32 apps like this one. A missing key means the default (allowed).
+    /// </summary>
+    private bool IsDeniedByPrivacySettings()
     {
-        return await Task.Run(async () =>
+        try
         {
-            try
+            using var consent = Registry.CurrentUser.OpenSubKey(_consentKeyPath);
+            if (consent is null)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                _logger.Log("Starting Windows microphone permission check...");
-                var deviceCount = WaveInEvent.DeviceCount;
-                _logger.Log($"Found {deviceCount} audio input devices");
-
-                if (deviceCount == 0)
-                {
-                    _logger.Log("No microphone devices found");
-                    return false;
-                }
-
-                for (int i = 0; i < deviceCount; i++)
-                {
-                    var capabilities = WaveInEvent.GetCapabilities(i);
-                    _logger.Log($"Device {i}: {capabilities.ProductName}");
-                }
-
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var accessDenied = false;
-                var initializationError = false;
-
-                try
-                {
-                    using var waveIn = new WaveInEvent
-                    {
-                        WaveFormat = new WaveFormat(AudioConstants.DefaultSampleRate, AudioConstants.DefaultChannels),
-                        DeviceNumber = 0,
-                        BufferMilliseconds = 100
-                    };
-
-                    var dataReceived = false;
-                    var dataReceivedEvent = new TaskCompletionSource<bool>();
-
-                    waveIn.DataAvailable += (s, e) =>
-                    {
-                        if (e.BytesRecorded > 0)
-                        {
-                            dataReceived = true;
-                            _logger.Log($"Microphone data received: {e.BytesRecorded} bytes");
-                            dataReceivedEvent.TrySetResult(true);
-                        }
-                    };
-
-                    waveIn.RecordingStopped += (s, e) =>
-                    {
-                        if (e.Exception != null)
-                        {
-                            _logger.Log($"Recording stopped with exception: {e.Exception.Message}");
-                            if (e.Exception is UnauthorizedAccessException)
-                            {
-                                accessDenied = true;
-                            }
-                            else
-                            {
-                                initializationError = true;
-                            }
-
-                            dataReceivedEvent.TrySetResult(false);
-                        }
-                        else if (!dataReceived)
-                        {
-                            dataReceivedEvent.TrySetResult(false);
-                        }
-                    };
-
-                    _logger.Log("Starting microphone test recording...");
-
-                    try
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-
-                        waveIn.StartRecording();
-
-                        var receivedDataTask = dataReceivedEvent.Task;
-                        var timeoutTask = Task.Delay(TimeoutConstants.MicrophoneTestTimeout, cancellationToken);
-                        var completedTask = await Task.WhenAny(receivedDataTask, timeoutTask).ConfigureAwait(false);
-
-                        waveIn.StopRecording();
-
-                        if (completedTask == timeoutTask && !dataReceived)
-                        {
-                            if (cancellationToken.IsCancellationRequested)
-                            {
-                                _logger.Log("Microphone test cancelled");
-                                cancellationToken.ThrowIfCancellationRequested();
-                            }
-
-                            _logger.Log("Microphone test timed out - no data received within 3 seconds");
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        waveIn.StopRecording();
-                        _logger.Log("Microphone test was cancelled");
-                        throw;
-                    }
-                    catch (UnauthorizedAccessException ex)
-                    {
-                        _logger.Log($"Unauthorized access during recording test: {ex.Message}");
-                        return false;
-                    }
-                    catch (InvalidOperationException ex)
-                    {
-                        _logger.Log($"Invalid operation during recording test: {ex.Message}");
-                        return false;
-                    }
-
-                    await Task.Delay(200, cancellationToken).ConfigureAwait(false);
-
-                    if (accessDenied)
-                    {
-                        _logger.Log("Microphone access explicitly denied");
-                        return false;
-                    }
-
-                    if (initializationError)
-                    {
-                        _logger.Log("Microphone initialization error occurred");
-                        if (deviceCount > 1)
-                        {
-                            _logger.Log("Trying alternative microphone device...");
-                        }
-
-                        return false;
-                    }
-
-                    if (dataReceived)
-                    {
-                        _logger.Log("Microphone access verified - data received");
-                        return true;
-                    }
-                    else
-                    {
-                        _logger.Log("Microphone accessible but no data received - check if microphone is muted");
-                        return true;
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    _logger.Log("Microphone permission check was cancelled");
-                    throw;
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    _logger.Log($"Microphone access explicitly denied: {ex.Message}");
-                    return false;
-                }
-                catch (COMException ex)
-                {
-                    _logger.Log($"COM error accessing microphone: {ex.Message} (HResult: {ex.HResult:X})");
-                    if (ex.HResult == -2147023728)
-                    {
-                        _logger.Log("This appears to be a Windows permission issue");
-                    }
-
-                    return false;
-                }
-                catch (InvalidOperationException ex)
-                {
-                    _logger.Log($"Invalid operation accessing microphone: {ex.Message}");
-                    return false;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                _logger.Log("Windows microphone check was cancelled");
-                throw;
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                _logger.Log($"Unauthorized access checking Windows microphone: {ex.Message}");
                 return false;
             }
-            catch (COMException ex)
+
+            if (string.Equals(consent.GetValue("Value") as string, DeniedValue, StringComparison.OrdinalIgnoreCase))
             {
-                _logger.Log($"COM error checking Windows microphone: {ex.Message}");
-                return false;
+                _logger.Log(LogLevel.Warning, "Microphone access is turned off in Windows privacy settings");
+                return true;
             }
-            catch (InvalidOperationException ex)
+
+            using var nonPackaged = consent.OpenSubKey("NonPackaged");
+            if (string.Equals(nonPackaged?.GetValue("Value") as string, DeniedValue, StringComparison.OrdinalIgnoreCase))
             {
-                _logger.Log($"Invalid operation checking Windows microphone: {ex.Message}");
-                return false;
+                _logger.Log(LogLevel.Warning, "Desktop apps are not allowed to use the microphone in Windows privacy settings");
+                return true;
             }
-        }, cancellationToken).ConfigureAwait(false);
+
+            return false;
+        }
+        catch (System.Security.SecurityException ex)
+        {
+            _logger.Log(LogLevel.Warning, $"Cannot read microphone privacy settings: {ex.Message}");
+            return false;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.Log(LogLevel.Warning, $"Cannot read microphone privacy settings: {ex.Message}");
+            return false;
+        }
     }
 }

@@ -1,4 +1,5 @@
-﻿using AzureSpeechProject.Interfaces;
+﻿using AzureSpeechProject.Extensions;
+using AzureSpeechProject.Interfaces;
 using AzureSpeechProject.Logger;
 using AzureSpeechProject.Models;
 using AzureSpeechProject.Models.Events;
@@ -172,7 +173,7 @@ internal sealed class TranscriptionService : IDisposable
             speechConfig.RequestWordLevelTimestamps();
         }
 
-        _logger.Log($"Speech config - Language: {speechConfig.SpeechRecognitionLanguage}, Region: {settings.Region}");
+        _logger.Log(LogLevel.Debug, $"Speech config - Language: {speechConfig.SpeechRecognitionLanguage}, Region: {settings.Region}");
         return speechConfig;
     }
 
@@ -198,7 +199,7 @@ internal sealed class TranscriptionService : IDisposable
 
         try
         {
-            _audioInputStream.Write(e.GetAudioDataArray());
+            _audioInputStream.Write(e.AudioData);
         }
         catch (ObjectDisposedException ex)
         {
@@ -238,11 +239,11 @@ internal sealed class TranscriptionService : IDisposable
                 break;
 
             case ResultReason.NoMatch:
-                _logger.Log("No speech was recognized in the audio segment");
+                _logger.Log(LogLevel.Debug, $"No speech was recognized in the audio segment");
                 break;
 
             default:
-                _logger.Log($"Recognition result ignored, reason: {reason}");
+                _logger.Log(LogLevel.Debug, $"Recognition result ignored, reason: {reason}");
                 break;
         }
     }

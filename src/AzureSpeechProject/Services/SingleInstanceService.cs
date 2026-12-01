@@ -1,13 +1,16 @@
-﻿using System.Diagnostics.CodeAnalysis;
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace AzureSpeechProject.Services;
 
-[SuppressMessage("Design", "CA1515:Consider making public types internal",
-    Justification = "SingleInstanceService class used across assemblies")]
-public sealed class SingleInstanceService : IDisposable
+/// <summary>
+/// Keeps one app instance per user session. The mutex lives in the session-local namespace, so other users
+/// signed in to the same machine can run their own instance.
+/// </summary>
+internal sealed partial class SingleInstanceService : IDisposable
 {
-    private const string MutexName = "Global\\AzioSpeech_SingleInstance_Mutex";
+    private const string MutexName = @"Local\AzioSpeech_SingleInstance_Mutex";
+    private const string MainWindowTitle = "AzioSpeech Recognition and Translation";
+
     private Mutex? _mutex;
     private bool _hasHandle;
 
@@ -21,6 +24,7 @@ public sealed class SingleInstanceService : IDisposable
         }
         catch (AbandonedMutexException)
         {
+            // The previous owner crashed without releasing the mutex; ownership passes to us.
             _hasHandle = true;
         }
 
@@ -29,23 +33,26 @@ public sealed class SingleInstanceService : IDisposable
 
     public static void BringExistingInstanceToFront()
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            return;
-
-        var handle = NativeMethods.FindWindow(null, "AzioSpeech Recognition and Translation");
-        if (handle != IntPtr.Zero)
+        var handle = NativeMethods.FindWindow(null, MainWindowTitle);
+        if (handle == IntPtr.Zero)
         {
-            NativeMethods.SetForegroundWindow(handle);
-            if (NativeMethods.IsIconic(handle))
-            {
-                NativeMethods.ShowWindow(handle, NativeMethods.SW_RESTORE);
-            }
+            return;
         }
+
+        if (NativeMethods.IsIconic(handle))
+        {
+            NativeMethods.ShowWindow(handle, NativeMethods.SwRestore);
+        }
+
+        NativeMethods.SetForegroundWindow(handle);
     }
 
     public void Dispose()
     {
-        if (_mutex == null) return;
+        if (_mutex == null)
+        {
+            return;
+        }
 
         if (_hasHandle)
         {
@@ -56,23 +63,23 @@ public sealed class SingleInstanceService : IDisposable
         _mutex = null;
     }
 
-    private static class NativeMethods
+    private static partial class NativeMethods
     {
-        public const int SW_RESTORE = 9;
+        public const int SwRestore = 9;
 
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        public static extern IntPtr FindWindow(string? lpClassName, string lpWindowName);
+        [LibraryImport("user32.dll", EntryPoint = "FindWindowW", StringMarshalling = StringMarshalling.Utf16)]
+        public static partial IntPtr FindWindow(string? lpClassName, string lpWindowName);
 
-        [DllImport("user32.dll")]
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool SetForegroundWindow(IntPtr hWnd);
+        public static partial bool SetForegroundWindow(IntPtr hWnd);
 
-        [DllImport("user32.dll")]
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool IsIconic(IntPtr hWnd);
+        public static partial bool IsIconic(IntPtr hWnd);
 
-        [DllImport("user32.dll")]
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        public static partial bool ShowWindow(IntPtr hWnd, int nCmdShow);
     }
 }
