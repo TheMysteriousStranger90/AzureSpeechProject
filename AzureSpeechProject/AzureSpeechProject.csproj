@@ -5,14 +5,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
-        <TargetFramework>net9.0</TargetFramework>
-        <Nullable>enable</Nullable>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <AnalysisLevel>latest</AnalysisLevel>
-        <AnalysisMode>All</AnalysisMode>
-        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-        <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
-        <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+        <!-- TargetFramework, LangVersion, Nullable and analyzer settings live in Directory.Build.props -->
 
         <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
         <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -59,21 +52,12 @@
         <!-- Performance Optimizations -->
         <TieredCompilation>true</TieredCompilation>
         <TieredCompilationQuickJit>true</TieredCompilationQuickJit>
-        <ServerGarbageCollection>true</ServerGarbageCollection>
+        <!-- Desktop app: workstation concurrent GC (default) keeps memory footprint low -->
+        <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
 
         <!-- Debug Settings -->
         <DebugType>embedded</DebugType>
         <DebugSymbols>true</DebugSymbols>
-
-        <!-- Package Management -->
-        <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-
-        <!-- Warning Configuration -->
-        <WarningsNotAsErrors>CA1031;CA1812;CA2007</WarningsNotAsErrors>
-
-        <!-- Language Features -->
-        <LangVersion>latest</LangVersion>
-        <Features>strict</Features>
     </PropertyGroup>
 
     <!-- Release Configuration -->
@@ -101,7 +85,6 @@
         <PackageReference Include="Microsoft.Extensions.DependencyInjection"/>
         <PackageReference Include="NAudio"/>
         <PackageReference Include="ReactiveUI.Fody"/>
-        <PackageReference Include="System.Net.WebSockets.Client"/>
         <PackageReference Include="System.Security.Cryptography.ProtectedData"/>
         <PackageReference Include="SonarAnalyzer.CSharp">
             <PrivateAssets>all</PrivateAssets>
@@ -118,7 +101,4 @@
         <None Include="..\README.md" Pack="true" PackagePath="\"/>
     </ItemGroup>
 
-    <PropertyGroup>
-        <NoWarn>$(NoWarn);CA539</NoWarn>
-    </PropertyGroup>
 </Project>

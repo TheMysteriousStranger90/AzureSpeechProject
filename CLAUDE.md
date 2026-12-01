@@ -1,0 +1,157 @@
+# AzioSpeech (AzureSpeechProject) — Desktop App
+
+## Project Context
+
+AzioSpeech is a .NET 10 desktop application built with **Avalonia** using MVVM (**ReactiveUI**). It does real-time speech recognition and translation using Azure Speech Services: it captures microphone audio, streams it to Azure, and saves transcripts in several formats. **Target platform: Windows only** (win-x64). View models hold behavior and state. Views are thin AXAML bound to them.
+
+## Tech Stack
+
+- **.NET 10** / C# 14 (pinned by `global.json`, SDK 10.0.100 with `latestMinor` roll-forward)
+- **Avalonia 11.3**: Fluent theme, Inter font, compiled bindings by default (`AvaloniaUseCompiledBindingsByDefault`)
+- **ReactiveUI + ReactiveUI.Fody**: `ReactiveObject`, `[Reactive]` properties, `ReactiveCommand`, `IActivatableViewModel` / `WhenActivated`
+- **Microsoft.Extensions.DependencyInjection**: plain `ServiceCollection`, not the Generic Host. Registrations live in `Extensions/ServiceCollectionExtensions.cs`.
+- **Microsoft.CognitiveServices.Speech**: recognition and translation
+- **NAudio**: microphone capture (Windows-only)
+- **System.Security.Cryptography.ProtectedData**: DPAPI encryption of settings and secrets at rest
+- **Custom logger**: `AzureSpeechProject.Logger.ILogger` / `FileLogger`, not `Microsoft.Extensions.Logging`
+- **Publishing**: self-contained single-file win-x64, ReadyToRun (composite), **no trimming / no Native AOT**, MSIX via `CreateMSIX.ps1`
+- **Testing**: no test project yet. Add one at `tests/AzureSpeechProject.Tests` (xUnit v3) for view model and service tests.
+
+## Build Settings (Directory.Build.props)
+
+- `Nullable`, `ImplicitUsings`, `Features=strict`
+- `AnalysisMode=All`, `TreatWarningsAsErrors`, `EnforceCodeStyleInBuild`, plus **SonarAnalyzer.CSharp**. Any analyzer warning fails the build, so fix the cause. Never suppress a warning without a justification comment.
+- **Central Package Management** (`Directory.Packages.props`, transitive pinning on). `.csproj` files carry no `Version=`.
+
+## Architecture
+
+```
+AzureSpeechProject/              # single project (AssemblyName: AzioSpeech)
+  Constants/                     # static constant classes (audio, paths, timeouts, languages...)
+  Converters/                    # Avalonia IValueConverter / IMultiValueConverter
+  Extensions/                    # ServiceCollectionExtensions: AddCommonServices / ViewModels / Windows
+  Interfaces/                    # service abstractions (ISettingsService, INetworkStatusService...)
+  Logger/                        # custom ILogger + FileLogger
+  Models/                        # settings, transcription models; Models/Events/ for EventArgs
+  Services/                      # audio capture, transcription, translation, settings, files, single-instance
+  ViewModels/                    # MainWindowViewModel (shell), TranscriptionViewModel, SettingsViewModel
+  Views/                         # MainWindow, TranscriptionView, SettingsView (.axaml + thin .axaml.cs)
+  Styles/                        # Styles.axaml
+  App.axaml(.cs)                 # receives the ServiceProvider; creates MainWindow
+  Program.cs                     # BuildAvaloniaApp, DI container, single-instance check
+  ViewLocator.cs
+```
+
+DI lifetimes: core and speech services are **singletons**, and view models and `MainWindow` are **transient**. Check `get_di_registrations` before adding a service, and watch for captive dependencies.
+
+### View Model Convention (ReactiveUI)
+
+```csharp
+internal sealed class ExampleViewModel : ReactiveObject, IActivatableViewModel, IDisposable
+{
+    private readonly ILogger _logger;
+    private readonly ISettingsService _settingsService;
+
+    public ViewModelActivator Activator { get; } = new();
+
+    [Reactive] public string StatusMessage { get; set; } = string.Empty;
+    [Reactive] public bool IsBusy { get; private set; }
+
+    public ReactiveCommand<Unit, Unit> SaveCommand { get; }
+
+    public ExampleViewModel(ILogger logger, ISettingsService settingsService)
+    {
+        _logger = logger;
+        _settingsService = settingsService;
+
+        var canSave = this.WhenAnyValue(x => x.IsBusy, busy => !busy);
+        SaveCommand = ReactiveCommand.CreateFromTask(SaveAsync, canSave);
+
+        this.WhenActivated(disposables =>
+        {
+            SaveCommand.ThrownExceptions
+                .Subscribe(ex => _logger.Log($"Save failed: {ex.Message}"))
+                .DisposeWith(disposables);
+        });
+    }
+
+    private async Task SaveAsync(CancellationToken ct) { /* ... */ }
+
+    public void Dispose() { /* dispose subscriptions / CTS */ }
+}
+```
+
+- Properties use `[Reactive]` (Fody weaving). Don't hand-write `RaiseAndSetIfChanged` unless the setter needs logic.
+- Commands use `ReactiveCommand.CreateFromTask` with a `CancellationToken`. Subscribe to `ThrownExceptions` so a failure doesn't crash the app.
+- Create subscriptions inside `WhenActivated` and attach them with `DisposeWith`.
+- Marshal results from background threads (Speech SDK events, NAudio callbacks, timers) to the UI thread with `ObserveOn(RxApp.MainThreadScheduler)` or `Dispatcher.UIThread`, and do that at the edge, never deep in services.
+
+## Coding Standards
+
+- **File-scoped namespaces**, one type per file, `sealed` and `internal` by default
+- **Existing classes** use explicit constructors with `_camelCase` readonly fields. Keep that style when editing them, and don't churn working code just to switch to primary constructors. New, simple services may use primary constructors.
+- **C# 14**: collection expressions, records for DTOs and messages, switch expressions and patterns
+- **Async all the way**: `Async` suffix, pass a `CancellationToken`, never `.Result` / `.Wait()`, never `async void` outside Avalonia event handlers
+- **View models are UI-agnostic** where practical: no `Window`, brushes or `MessageBox`. Window chrome commands in `MainWindowViewModel` are the existing exception.
+- **Code-behind** holds `InitializeComponent` plus view-only concerns: no service calls, no business logic
+- **Compiled bindings**: set `x:DataType` on every view and `DataTemplate`
+- **Secrets** (Azure Speech key and region) are DPAPI-encrypted through `SettingsService`. Never log, hard-code or commit them.
+- **Windows-only APIs** are fine (the app targets Windows only). Keep the `[SupportedOSPlatform("windows")]` annotations that the analyzers require.
+- **`TimeProvider`** for new time-dependent code. Avoid `DateTime.Now` in testable logic.
+
+## Skills
+
+Load these dotnet-agent-kit skills for context:
+
+- `desktop-mvvm`: MVVM, threading, navigation (its `references/avalonia.md` covers Avalonia). Map its CommunityToolkit examples to the ReactiveUI equivalents.
+- `modern-csharp`: C# 14 language features and idioms
+- `dependency-injection`: service lifetimes and registration
+- `configuration`: settings and secrets
+- `testing`: xUnit v3 patterns, `FakeTimeProvider`
+- `ci-cd`: `.github/workflows/dotnet-desktop.yml`
+
+## MCP Tools
+
+- **Before modifying a view model or service**: `find_symbol` / `get_file_outline`
+- **To audit lifetimes**: `get_di_registrations`
+- **To check for errors**: `get_diagnostics`, which includes analyzer and Sonar warnings (these are errors in this repo)
+- **XAML/AXAML**: read the files directly, because Roslyn does not index markup
+
+## Commands
+
+```bash
+# Build / test
+dotnet build AzureSpeechProject.sln
+dotnet test AzureSpeechProject.sln
+
+# Run
+dotnet run --project AzureSpeechProject
+
+# Publish (self-contained single-file win-x64, ReadyToRun)
+dotnet publish AzureSpeechProject -c Release -r win-x64
+
+# Format check (CI enforces this)
+dotnet format AzureSpeechProject.sln --verify-no-changes
+```
+
+## Workflow
+
+- **Branches**: work on `develop`; PRs target `master`
+- **Plan first** for any non-trivial task (3+ steps or design decisions)
+- **View model first**: write (and, once the test project exists, test) the view model before building the view
+- **Verify before done**: `dotnet build` with zero warnings, `dotnet format --verify-no-changes`, `dotnet test`
+- **Conventional commits**: `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`, `test:`
+
+## Anti-patterns
+
+Do NOT generate code that:
+
+- Puts business logic or service calls in code-behind event handlers
+- Uses `async void` commands, `.Result` or `.Wait()` on the UI thread
+- Updates bound properties or collections from Speech SDK / NAudio callback threads without marshalling to the UI thread
+- Leaves `ReactiveCommand.ThrownExceptions` unobserved, or creates subscriptions outside `WhenActivated` that are never disposed
+- Resolves services through a static service locator inside view models instead of injecting them
+- Logs or persists the Azure Speech key in plain text
+- Adds a package `Version=` in a `.csproj`, or writes package versions from memory
+- Suppresses analyzer warnings without a justification comment
+- Mixes in CommunityToolkit.Mvvm: this project standardizes on ReactiveUI

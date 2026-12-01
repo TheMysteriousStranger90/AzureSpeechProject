@@ -1,4 +1,4 @@
-using Avalonia.Input;
+﻿using Avalonia.Input;
 using Avalonia.ReactiveUI;
 using AzureSpeechProject.ViewModels;
 using ReactiveUI;
