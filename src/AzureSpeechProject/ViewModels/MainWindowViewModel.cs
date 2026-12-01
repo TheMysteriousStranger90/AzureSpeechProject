@@ -74,7 +74,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
                             try
                             {
                                 StatusMessage = "Loading settings...";
-                                await SettingsViewModel.LoadSettingsAsync(token).ConfigureAwait(false);
+                                await SettingsViewModel.LoadSettingsAsync(token);
                                 _logger.Log("Settings preloaded in MainWindowViewModel");
                                 return true;
                             }
@@ -152,8 +152,9 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
                             }
                             else
                             {
+                                // Keep the transcription outcome ("N segments captured", Azure errors) visible;
+                                // TranscriptionViewModel.Status is already forwarded to StatusMessage above.
                                 _logger.Log("Recording state changed to: Stopped");
-                                UpdateStatusMessage();
                             }
                         })
                         .DisposeWith(disposables);
@@ -254,8 +255,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
             }
 
             _logger.Log("Checking internet connectivity...");
-            var isAvailable = await _networkStatusService.IsInternetAvailableAsync(cancellationToken)
-                .ConfigureAwait(false);
+            var isAvailable = await _networkStatusService.IsInternetAvailableAsync(cancellationToken);
             _logger.Log($"Internet connection available: {isAvailable}");
             return isAvailable;
         }
@@ -276,8 +276,7 @@ internal sealed partial class MainWindowViewModel : ReactiveObject, IActivatable
         try
         {
             _logger.Log("Checking microphone access...");
-            var hasAccess = await _microphonePermissionService.CheckMicrophonePermissionAsync(cancellationToken)
-                .ConfigureAwait(false);
+            var hasAccess = await _microphonePermissionService.CheckMicrophonePermissionAsync(cancellationToken);
             _logger.Log($"Microphone access: {hasAccess}");
             return hasAccess;
         }

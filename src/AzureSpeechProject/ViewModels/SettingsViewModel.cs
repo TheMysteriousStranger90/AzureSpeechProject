@@ -31,13 +31,13 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
     public IReadOnlyList<string> AvailableSpeechLanguages { get; } = SupportedLanguages.SpeechRecognitionLanguages;
 
     [Reactive] public partial int SelectedSampleRate { get; set; } = AudioConstants.DefaultSampleRate;
-    public IReadOnlyList<int> SampleRates { get; } = new List<int> { 8000, 16000, 44100, 48000 };
+    public IReadOnlyList<int> SampleRates { get; } = AudioConstants.SupportedSampleRates;
 
     [Reactive] public partial int SelectedBitsPerSample { get; set; } = AudioConstants.DefaultBitsPerSample;
-    public IReadOnlyList<int> BitsPerSample { get; } = new List<int> { 8, 16, 24, 32 };
+    public IReadOnlyList<int> BitsPerSample { get; } = AudioConstants.SupportedBitsPerSample;
 
     [Reactive] public partial int SelectedChannels { get; set; } = AudioConstants.DefaultChannels;
-    public IReadOnlyList<int> Channels { get; } = new List<int> { 1, 2 };
+    public IReadOnlyList<int> Channels { get; } = AudioConstants.SupportedChannels;
 
     [Reactive] public partial string OutputDirectory { get; set; } = string.Empty;
 
@@ -133,7 +133,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
 
         try
         {
-            var settings = await _settingsService.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+            var settings = await _settingsService.LoadSettingsAsync(cancellationToken);
 
             _logger.Log($"Loaded from service - OutputDirectory: '{settings.OutputDirectory}'");
 
@@ -210,7 +210,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
                 OutputDirectory = OutputDirectory
             };
 
-            await _settingsService.SaveSettingsAsync(settings, saveCts.Token).ConfigureAwait(false);
+            await _settingsService.SaveSettingsAsync(settings, saveCts.Token);
 
             var hasCredentials = !string.IsNullOrWhiteSpace(Region) && !string.IsNullOrWhiteSpace(Key);
             AreCredentialsSaved = hasCredentials;
@@ -250,8 +250,8 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
 
         try
         {
-            await _settingsService.ResetToDefaultsAsync(resetCts.Token).ConfigureAwait(false);
-            await LoadSettingsAsync(resetCts.Token).ConfigureAwait(false);
+            await _settingsService.ResetToDefaultsAsync(resetCts.Token);
+            await LoadSettingsAsync(resetCts.Token);
             _logger.Log("Settings reset from ViewModel");
         }
         catch (OperationCanceledException)
@@ -298,11 +298,10 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
                 {
                     Title = "Select Output Directory",
                     SuggestedStartLocation = await mainWindow.MainWindow.StorageProvider
-                        .TryGetFolderFromPathAsync(initialDirectory).ConfigureAwait(false)
+                        .TryGetFolderFromPathAsync(initialDirectory)
                 };
 
-                var result = await mainWindow.MainWindow.StorageProvider.OpenFolderPickerAsync(options)
-                    .ConfigureAwait(false);
+                var result = await mainWindow.MainWindow.StorageProvider.OpenFolderPickerAsync(options);
 
                 if (result.Count > 0)
                 {
@@ -314,7 +313,7 @@ internal sealed partial class SettingsViewModel : ReactiveObject, IActivatableVi
                     if (OutputDirectory != newPath)
                     {
                         OutputDirectory = newPath;
-                        await SaveSettingsAsync().ConfigureAwait(false);
+                        await SaveSettingsAsync();
                         _logger.Log("Settings automatically saved after directory selection");
                     }
                 }

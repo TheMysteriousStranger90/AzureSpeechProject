@@ -36,11 +36,11 @@
             <!-- Translation and feature controls -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                 <Border Background="{DynamicResource AzurePrimaryBlue}" CornerRadius="4" Padding="8,4">
-                    <CheckBox IsChecked="{Binding EnableTranslation}" Content="Enable Translation" />
+                    <CheckBox IsChecked="{Binding EnableTranslation}" IsEnabled="{Binding !IsRecording}" Content="Enable Translation" />
                 </Border>
                 <ComboBox ItemsSource="{Binding AvailableLanguages}"
                           SelectedItem="{Binding SelectedTargetLanguage}"
-                          IsEnabled="{Binding EnableTranslation}"
+                          IsEnabled="{Binding CanSelectTargetLanguage}"
                           IsVisible="{Binding EnableTranslation}"
                           MinWidth="120">
                     <ComboBox.ItemTemplate>
@@ -57,7 +57,7 @@
                 </Border>
 
                 <Border Background="{DynamicResource AzurePrimaryBlue}" CornerRadius="4" Padding="8,4">
-                    <CheckBox IsChecked="{Binding DetectSpeakers}"
+                    <CheckBox IsChecked="{Binding DetectSpeakers}" IsEnabled="{Binding !IsRecording}"
                               Content="Detect Speakers"
                               ToolTip.Tip="Enable speaker diarization (identifies different speakers)" />
                 </Border>

@@ -89,9 +89,12 @@ internal sealed class SettingsService : ISettingsService
             {
                 Region = settingsData.Region ?? string.Empty,
                 SpeechLanguage = settingsData.SpeechLanguage ?? SupportedLanguages.SpeechRecognitionLanguages[0],
-                SampleRate = settingsData.SampleRate,
-                BitsPerSample = settingsData.BitsPerSample,
-                Channels = settingsData.Channels,
+                SampleRate = SupportedOrDefault(settingsData.SampleRate, AudioConstants.SupportedSampleRates,
+                    AudioConstants.DefaultSampleRate, "sample rate"),
+                BitsPerSample = SupportedOrDefault(settingsData.BitsPerSample, AudioConstants.SupportedBitsPerSample,
+                    AudioConstants.DefaultBitsPerSample, "bits per sample"),
+                Channels = SupportedOrDefault(settingsData.Channels, AudioConstants.SupportedChannels,
+                    AudioConstants.DefaultChannels, "channel count"),
                 OutputDirectory = settingsData.OutputDirectory ?? string.Empty,
                 Key = string.Empty
             };
@@ -283,6 +286,22 @@ internal sealed class SettingsService : ISettingsService
     private byte[] DecryptData(byte[] encryptedData)
     {
         return ProtectedData.Unprotect(encryptedData, _entropy, DataProtectionScope.CurrentUser);
+    }
+
+    /// <summary>
+    /// Older versions let users pick formats the Speech SDK push stream rejects (44.1/48 kHz, 8/24/32-bit, stereo),
+    /// which made recognition fail silently. Such stored values fall back to the default format.
+    /// </summary>
+    private int SupportedOrDefault(int value, IReadOnlyList<int> supported, int defaultValue, string name)
+    {
+        if (supported.Contains(value))
+        {
+            return value;
+        }
+
+        _logger.Log($"⚠️ Unsupported {name} {value.ToString(CultureInfo.InvariantCulture)} in settings, " +
+                    $"using {defaultValue.ToString(CultureInfo.InvariantCulture)}");
+        return defaultValue;
     }
 
     private static AppSettings CreateDefaultSettings()

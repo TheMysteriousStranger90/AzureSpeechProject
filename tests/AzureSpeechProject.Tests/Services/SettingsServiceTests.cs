@@ -114,7 +114,62 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(@"C:\Transcripts", loaded.OutputDirectory);
     }
 
+    [Theory]
+    [InlineData(44100, 16, 1)]
+    [InlineData(48000, 16, 1)]
+    [InlineData(16000, 24, 1)]
+    [InlineData(16000, 8, 1)]
+    [InlineData(16000, 16, 2)]
+    public async Task LoadSettingsAsync_WithFormatAzurePushStreamRejects_FallsBackToDefaultFormat(
+        int sampleRate, int bitsPerSample, int channels)
+    {
+        // Arrange
+        await WriteSettingsFileAsync(sampleRate, bitsPerSample, channels);
+        var service = CreateService();
+
+        // Act
+        var loaded = await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Contains(loaded.SampleRate, AudioConstants.SupportedSampleRates);
+        Assert.Contains(loaded.BitsPerSample, AudioConstants.SupportedBitsPerSample);
+        Assert.Contains(loaded.Channels, AudioConstants.SupportedChannels);
+        Assert.Equal("westeurope", loaded.Region);
+    }
+
+    [Theory]
+    [InlineData(8000)]
+    [InlineData(16000)]
+    public async Task LoadSettingsAsync_WithSupportedSampleRate_KeepsIt(int sampleRate)
+    {
+        // Arrange
+        await WriteSettingsFileAsync(sampleRate, bitsPerSample: 16, channels: 1);
+        var service = CreateService();
+
+        // Act
+        var loaded = await service.LoadSettingsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(sampleRate, loaded.SampleRate);
+    }
+
     public void Dispose() => _directory.Dispose();
+
+    private Task WriteSettingsFileAsync(int sampleRate, int bitsPerSample, int channels)
+    {
+        var json = $$"""
+            {
+              "region": "westeurope",
+              "encryptedKey": "",
+              "speechLanguage": "en-US",
+              "sampleRate": {{sampleRate}},
+              "bitsPerSample": {{bitsPerSample}},
+              "channels": {{channels}},
+              "outputDirectory": "C:\\Transcripts"
+            }
+            """;
+        return File.WriteAllTextAsync(SettingsFile, json, TestContext.Current.CancellationToken);
+    }
 
     private SettingsService CreateService() => new(_logger, _directory.Path);
 

@@ -109,7 +109,7 @@
                         </Grid>
 
                         <TextBlock Classes="description"
-                                   Text="Configure audio capture settings. For best results with Azure Speech Services, use 16kHz, 16-bit, mono audio." />
+                                   Text="Configure audio capture settings. Only formats supported by Azure Speech Services are listed." />
 
                         <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" Margin="0,8">
                             <TextBlock Grid.Row="0" Grid.Column="0" Text="Sample Rate:" VerticalAlignment="Center"
@@ -133,13 +133,12 @@
                             <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Channels}"
                                       SelectedItem="{Binding SelectedChannels}" MinWidth="150"
                                       HorizontalAlignment="Left" Margin="0,12,0,0" />
-                            <TextBlock Grid.Row="2" Grid.Column="2"
-                                       Text="{Binding SelectedChannels, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter='mono|stereo'}"
+                            <TextBlock Grid.Row="2" Grid.Column="2" Text="(mono)"
                                        VerticalAlignment="Center" Margin="8,12,0,0" />
                         </Grid>
 
                         <TextBlock Classes="description"
-                                   Text="Note: 16kHz, 16-bit, mono (1 channel) provides the best results with Azure Speech Services." />
+                                   Text="Note: Azure Speech audio streams accept only 16-bit mono PCM at 8 kHz or 16 kHz. 16 kHz gives the best recognition quality." />
                     </StackPanel>
                 </Border>
 

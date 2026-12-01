@@ -8,18 +8,27 @@ using Microsoft.CognitiveServices.Speech.Translation;
 
 namespace AzureSpeechProject.Services;
 
+/// <summary>
+/// Streams captured audio to Azure Speech translation and raises <see cref="OnTranslationUpdated"/> for every
+/// final translated phrase. Events are raised on Speech SDK threads; consumers marshal to the UI thread themselves.
+/// </summary>
 internal sealed class TranslationService : IDisposable
 {
+    private const string SourceName = "Translation";
+
     private readonly ILogger _logger;
     private readonly ISettingsService _settingsService;
     private readonly AudioCaptureService _audioCaptureService;
     private TranslationRecognizer? _recognizer;
     private PushAudioInputStream? _audioStream;
+    private string _targetLanguage = string.Empty;
     private bool _isTranslating;
     private bool _disposed;
     private CancellationTokenSource? _translationCts;
 
     public event EventHandler<TranslationResultEventArgs>? OnTranslationUpdated;
+
+    public event EventHandler<RecognitionFailedEventArgs>? RecognitionFailed;
 
     public TranslationService(ILogger logger, ISettingsService settingsService, AudioCaptureService audioCaptureService)
     {
@@ -35,6 +44,8 @@ internal sealed class TranslationService : IDisposable
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceLanguage);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetLanguage);
         cancellationToken.ThrowIfCancellationRequested();
 
         if (_isTranslating)
@@ -59,6 +70,7 @@ internal sealed class TranslationService : IDisposable
             var config = SpeechTranslationConfig.FromSubscription(settings.Key, settings.Region);
             config.SpeechRecognitionLanguage = sourceLanguage;
             config.AddTargetLanguage(targetLanguage);
+            _targetLanguage = targetLanguage;
 
             var audioFormat = AudioStreamFormat.GetWaveFormatPCM(
                 (uint)settings.SampleRate,
@@ -68,37 +80,16 @@ internal sealed class TranslationService : IDisposable
             _audioStream = AudioInputStream.CreatePushStream(audioFormat);
             var audioConfig = AudioConfig.FromStreamInput(_audioStream);
             _recognizer = new TranslationRecognizer(config, audioConfig);
-
-            _recognizer.Recognized += (s, e) =>
-            {
-                if (_translationCts?.Token.IsCancellationRequested == true)
-                    return;
-
-                if (e.Result.Reason == ResultReason.TranslatedSpeech &&
-                    e.Result.Translations.ContainsKey(targetLanguage))
-                {
-                    var translatedText = e.Result.Translations[targetLanguage];
-                    _logger.Log($"Translated ({targetLanguage}): {translatedText}");
-                    OnTranslationUpdated?.Invoke(this, new TranslationResultEventArgs(new TranslationResult
-                    {
-                        OriginalText = e.Result.Text,
-                        TranslatedText = translatedText,
-                        TargetLanguage = targetLanguage,
-                        Timestamp = DateTime.Now
-                    }));
-                }
-            };
-
-            _recognizer.Canceled += (s, e) => _logger.Log($"Translation CANCELED: Reason={e.Reason}");
-            _recognizer.SessionStarted += (s, e) => _logger.Log($"Translation Session started: {e.SessionId}");
-            _recognizer.SessionStopped += (s, e) => _logger.Log($"Translation Session stopped: {e.SessionId}");
-
-            _audioCaptureService.AudioCaptured += OnAudioCaptured;
+            _recognizer.Recognized += OnRecognized;
+            _recognizer.Canceled += OnCanceled;
+            _recognizer.SessionStarted += OnSessionStarted;
+            _recognizer.SessionStopped += OnSessionStopped;
 
             _translationCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
             await _recognizer.StartContinuousRecognitionAsync().ConfigureAwait(false);
 
+            _audioCaptureService.AudioCaptured += OnAudioCaptured;
             _isTranslating = true;
             _logger.Log("Translation service is now listening for audio data.");
         }
@@ -128,33 +119,12 @@ internal sealed class TranslationService : IDisposable
         }
     }
 
-    private void OnAudioCaptured(object? sender, AudioCapturedEventArgs e)
-    {
-        if (_isTranslating && _audioStream != null && _translationCts?.Token.IsCancellationRequested != true)
-        {
-            try
-            {
-                var audioData = e.GetAudioDataArray();
-                _audioStream.Write(audioData);
-            }
-            catch (ObjectDisposedException ex)
-            {
-                _logger.Log($"Audio stream disposed while writing: {ex.Message}");
-            }
-            catch (InvalidOperationException ex)
-            {
-                _logger.Log($"Invalid operation writing audio data to translation: {ex.Message}");
-            }
-            catch (IOException ex)
-            {
-                _logger.Log($"IO error writing audio data to translation: {ex.Message}");
-            }
-        }
-    }
-
     public async Task StopTranslationAsync(CancellationToken cancellationToken = default)
     {
-        if (!_isTranslating) return;
+        if (!_isTranslating)
+        {
+            return;
+        }
 
         _logger.Log("Stopping translation service...");
 
@@ -162,26 +132,22 @@ internal sealed class TranslationService : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            await (_translationCts?.CancelAsync() ?? Task.CompletedTask).ConfigureAwait(false);
-
-            if (_audioStream != null)
+            // Close the stream first (end of audio) so the SDK can still deliver the final translated phrase
+            // while recognition stops; result callbacks stay enabled until cleanup.
+            try
             {
-                try
-                {
-                    _audioStream.Close();
-                }
-                catch (ObjectDisposedException ex)
-                {
-                    _logger.Log($"Audio stream already disposed: {ex.Message}");
-                }
-                catch (InvalidOperationException ex)
-                {
-                    _logger.Log($"Invalid operation closing translation audio stream: {ex.Message}");
-                }
+                _audioStream?.Close();
+            }
+            catch (ObjectDisposedException ex)
+            {
+                _logger.Log($"Audio stream already disposed: {ex.Message}");
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.Log($"Invalid operation closing translation audio stream: {ex.Message}");
             }
 
             await CleanupTranslationAsync().ConfigureAwait(false);
-
             _logger.Log("Translation service stopped.");
         }
         catch (OperationCanceledException)
@@ -190,6 +156,73 @@ internal sealed class TranslationService : IDisposable
             throw;
         }
     }
+
+    private void OnAudioCaptured(object? sender, AudioCapturedEventArgs e)
+    {
+        if (!_isTranslating || _audioStream == null || _translationCts?.Token.IsCancellationRequested == true)
+        {
+            return;
+        }
+
+        try
+        {
+            _audioStream.Write(e.GetAudioDataArray());
+        }
+        catch (ObjectDisposedException ex)
+        {
+            _logger.Log($"Audio stream disposed while writing: {ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.Log($"Invalid operation writing audio data to translation: {ex.Message}");
+        }
+        catch (IOException ex)
+        {
+            _logger.Log($"IO error writing audio data to translation: {ex.Message}");
+        }
+    }
+
+    private void OnRecognized(object? sender, TranslationRecognitionEventArgs e)
+    {
+        if (_translationCts?.Token.IsCancellationRequested == true ||
+            e.Result.Reason != ResultReason.TranslatedSpeech ||
+            !e.Result.Translations.TryGetValue(_targetLanguage, out var translatedText) ||
+            string.IsNullOrWhiteSpace(translatedText))
+        {
+            // Silence or noise comes back as TranslatedSpeech with empty text; there is nothing to show.
+            return;
+        }
+
+        _logger.Log($"Translated phrase ({_targetLanguage}, {translatedText.Length} chars)");
+        OnTranslationUpdated?.Invoke(this, new TranslationResultEventArgs(new TranslationResult
+        {
+            OriginalText = e.Result.Text,
+            TranslatedText = translatedText,
+            TargetLanguage = _targetLanguage,
+            Timestamp = DateTime.Now,
+            Duration = e.Result.Duration
+        }));
+    }
+
+    private void OnCanceled(object? sender, TranslationRecognitionCanceledEventArgs e)
+    {
+        _logger.Log($"Translation CANCELED: Reason={e.Reason}");
+
+        if (e.Reason != CancellationReason.Error)
+        {
+            return;
+        }
+
+        _logger.Log($"CANCELED: ErrorCode={e.ErrorCode}, ErrorDetails={e.ErrorDetails}");
+        RecognitionFailed?.Invoke(this,
+            new RecognitionFailedEventArgs(SourceName, e.ErrorCode.ToString(), e.ErrorDetails));
+    }
+
+    private void OnSessionStarted(object? sender, SessionEventArgs e) =>
+        _logger.Log($"Translation session started: {e.SessionId}");
+
+    private void OnSessionStopped(object? sender, SessionEventArgs e) =>
+        _logger.Log($"Translation session stopped: {e.SessionId}");
 
     private async Task CleanupTranslationAsync()
     {
@@ -210,38 +243,53 @@ internal sealed class TranslationService : IDisposable
                 _logger.Log($"Invalid operation stopping translation recognizer: {ex.Message}");
             }
 
-            _recognizer.Dispose();
-            _recognizer = null;
+            DetachAndDisposeRecognizer();
         }
 
-        if (_audioStream != null)
+        try
         {
-            try
-            {
-                _audioStream.Dispose();
-            }
-            catch (ObjectDisposedException ex)
-            {
-                _logger.Log($"Audio stream already disposed: {ex.Message}");
-            }
-
-            _audioStream = null;
+            _audioStream?.Dispose();
+        }
+        catch (ObjectDisposedException ex)
+        {
+            _logger.Log($"Audio stream already disposed: {ex.Message}");
         }
 
+        _audioStream = null;
         _translationCts?.Dispose();
         _translationCts = null;
         _isTranslating = false;
     }
 
+    private void DetachAndDisposeRecognizer()
+    {
+        if (_recognizer == null)
+        {
+            return;
+        }
+
+        _recognizer.Recognized -= OnRecognized;
+        _recognizer.Canceled -= OnCanceled;
+        _recognizer.SessionStarted -= OnSessionStarted;
+        _recognizer.SessionStopped -= OnSessionStopped;
+        _recognizer.Dispose();
+        _recognizer = null;
+    }
+
     public void Dispose()
     {
         if (_disposed)
+        {
             return;
+        }
 
+        _audioCaptureService.AudioCaptured -= OnAudioCaptured;
         _translationCts?.Cancel();
         _translationCts?.Dispose();
-        _recognizer?.Dispose();
+        _translationCts = null;
+        DetachAndDisposeRecognizer();
         _audioStream?.Dispose();
+        _audioStream = null;
 
         _disposed = true;
     }

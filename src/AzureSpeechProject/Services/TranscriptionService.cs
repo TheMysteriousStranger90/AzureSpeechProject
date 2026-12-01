@@ -8,23 +8,29 @@ using Microsoft.CognitiveServices.Speech.Transcription;
 
 namespace AzureSpeechProject.Services;
 
+/// <summary>
+/// Streams captured audio to Azure Speech (plain recognition or conversation transcription with speaker
+/// diarization) and raises <see cref="OnTranscriptionUpdated"/> for every final segment.
+/// Events are raised on Speech SDK threads; consumers marshal to the UI thread themselves.
+/// </summary>
 internal sealed class TranscriptionService : IDisposable
 {
+    private const string SourceName = "Transcription";
+
     private readonly ISettingsService _settingsService;
     private readonly AudioCaptureService _audioCapture;
     private readonly ILogger _logger;
 
-    private TranscriptionDocument _transcriptionDocument = new();
     private bool _isTranscribing;
     private PushAudioInputStream? _audioInputStream;
     private SpeechRecognizer? _recognizer;
     private ConversationTranscriber? _conversationTranscriber;
     private bool _disposed;
     private CancellationTokenSource? _transcriptionCts;
-    private EventHandler<SessionEventArgs>? _sessionStartedHandler;
-    private EventHandler<SessionEventArgs>? _sessionStoppedHandler;
 
     public event EventHandler<TranscriptionSegmentEventArgs>? OnTranscriptionUpdated;
+
+    public event EventHandler<RecognitionFailedEventArgs>? RecognitionFailed;
 
     public TranscriptionService(
         ISettingsService settingsService,
@@ -41,6 +47,7 @@ internal sealed class TranscriptionService : IDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
         if (_isTranscribing)
@@ -50,13 +57,6 @@ internal sealed class TranscriptionService : IDisposable
         }
 
         _logger.Log($"Starting Azure Speech transcription (DetectSpeakers={options.DetectSpeakers})...");
-        _transcriptionDocument = new TranscriptionDocument
-        {
-            StartTime = DateTime.Now,
-            Language = options.Language,
-            IncludeTimestamps = options.IncludeTimestamps
-        };
-        bool useSpeakerDetection = options.DetectSpeakers;
 
         try
         {
@@ -69,20 +69,36 @@ internal sealed class TranscriptionService : IDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (useSpeakerDetection)
+            var speechConfig = CreateSpeechConfig(settings, options);
+            _audioInputStream = CreateAudioStream(settings);
+            var audioConfig = AudioConfig.FromStreamInput(_audioInputStream);
+
+            if (options.DetectSpeakers)
             {
-                await StartConversationTranscriptionAsync(settings, options, cancellationToken).ConfigureAwait(false);
+                speechConfig.SetProperty(PropertyId.SpeechServiceResponse_DiarizeIntermediateResults, "true");
+                _conversationTranscriber = new ConversationTranscriber(speechConfig, audioConfig);
+                _conversationTranscriber.Transcribed += OnConversationTranscribed;
+                _conversationTranscriber.Canceled += OnConversationCanceled;
+                _conversationTranscriber.SessionStarted += OnSessionStarted;
+                _conversationTranscriber.SessionStopped += OnSessionStopped;
+
+                await _conversationTranscriber.StartTranscribingAsync().ConfigureAwait(false);
+                _logger.Log("Conversation transcription with speaker detection started");
             }
             else
             {
-                await StartBasicTranscriptionAsync(settings, options, cancellationToken).ConfigureAwait(false);
+                _recognizer = new SpeechRecognizer(speechConfig, audioConfig);
+                _recognizer.Recognized += OnRecognized;
+                _recognizer.Canceled += OnCanceled;
+                _recognizer.SessionStarted += OnSessionStarted;
+                _recognizer.SessionStopped += OnSessionStopped;
+
+                await _recognizer.StartContinuousRecognitionAsync().ConfigureAwait(false);
+                _logger.Log("Basic speech recognition started");
             }
 
-            _logger.Log("📝 Subscribing to AudioCaptured event...");
-            _audioCapture.AudioCaptured += OnAudioCaptured;
-            _logger.Log("✅ Subscribed to AudioCaptured event");
-
             _transcriptionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _audioCapture.AudioCaptured += OnAudioCaptured;
             _isTranscribing = true;
             _logger.Log("Transcription service is now listening for audio data.");
         }
@@ -106,214 +122,12 @@ internal sealed class TranscriptionService : IDisposable
         }
     }
 
-    private async Task StartBasicTranscriptionAsync(AppSettings settings, TranscriptionOptions options,
-        CancellationToken cancellationToken)
-    {
-        var speechConfig = SpeechConfig.FromSubscription(settings.Key, settings.Region);
-        speechConfig.SpeechRecognitionLanguage = settings.SpeechLanguage;
-        speechConfig.SetProperty(PropertyId.SpeechServiceResponse_PostProcessingOption, "TrueText");
-        speechConfig.SetProfanity(options.EnableProfanityFilter ? ProfanityOption.Masked : ProfanityOption.Raw);
-
-        _logger.Log($"Speech config - Language: {speechConfig.SpeechRecognitionLanguage}, Region: {settings.Region}");
-
-        if (options.EnableWordLevelTimestamps)
-        {
-            speechConfig.RequestWordLevelTimestamps();
-        }
-
-        var audioFormat = AudioStreamFormat.GetWaveFormatPCM(
-            (uint)settings.SampleRate,
-            (byte)settings.BitsPerSample,
-            (byte)settings.Channels);
-
-        _logger.Log(
-            $"Audio format - SampleRate: {settings.SampleRate}, BitsPerSample: {settings.BitsPerSample}, Channels: {settings.Channels}");
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        _audioInputStream = AudioInputStream.CreatePushStream(audioFormat);
-        var audioConfig = AudioConfig.FromStreamInput(_audioInputStream);
-        _recognizer = new SpeechRecognizer(speechConfig, audioConfig);
-
-        _recognizer.Recognizing += OnRecognizing;
-        _recognizer.Recognized += OnRecognized;
-        _recognizer.Canceled += OnCanceled;
-        _sessionStartedHandler = (s, e) => _logger.Log($"Transcription Session started: {e.SessionId}");
-        _recognizer.SessionStarted += _sessionStartedHandler;
-        _sessionStoppedHandler = (s, e) => _logger.Log($"Transcription Session stopped: {e.SessionId}");
-        _recognizer.SessionStopped += _sessionStoppedHandler;
-
-        await _recognizer.StartContinuousRecognitionAsync().ConfigureAwait(false);
-        _logger.Log("Basic speech recognition started");
-    }
-
-    private async Task StartConversationTranscriptionAsync(AppSettings settings, TranscriptionOptions options,
-        CancellationToken cancellationToken)
-    {
-        var speechConfig = SpeechConfig.FromSubscription(settings.Key, settings.Region);
-        speechConfig.SpeechRecognitionLanguage = settings.SpeechLanguage;
-        speechConfig.SetProperty(PropertyId.SpeechServiceResponse_PostProcessingOption, "TrueText");
-        speechConfig.SetProfanity(options.EnableProfanityFilter ? ProfanityOption.Masked : ProfanityOption.Raw);
-
-        speechConfig.SetProperty(PropertyId.SpeechServiceResponse_DiarizeIntermediateResults, "true");
-
-        _logger.Log(
-            $"Conversation transcription config - Language: {speechConfig.SpeechRecognitionLanguage}, Region: {settings.Region}");
-
-        if (options.EnableWordLevelTimestamps)
-        {
-            speechConfig.RequestWordLevelTimestamps();
-        }
-
-        var audioFormat = AudioStreamFormat.GetWaveFormatPCM(
-            (uint)settings.SampleRate,
-            (byte)settings.BitsPerSample,
-            (byte)settings.Channels);
-
-        _logger.Log(
-            $"Audio format - SampleRate: {settings.SampleRate}, BitsPerSample: {settings.BitsPerSample}, Channels: {settings.Channels}");
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        _audioInputStream = AudioInputStream.CreatePushStream(audioFormat);
-        var audioConfig = AudioConfig.FromStreamInput(_audioInputStream);
-
-        _conversationTranscriber = new ConversationTranscriber(speechConfig, audioConfig);
-
-        _conversationTranscriber.Transcribing += OnConversationTranscribing;
-        _conversationTranscriber.Transcribed += OnConversationTranscribed;
-        _conversationTranscriber.Canceled += OnConversationCanceled;
-        _conversationTranscriber.SessionStarted +=
-            (s, e) => _logger.Log($"Conversation Session started: {e.SessionId}");
-        _conversationTranscriber.SessionStopped +=
-            (s, e) => _logger.Log($"Conversation Session stopped: {e.SessionId}");
-
-        await _conversationTranscriber.StartTranscribingAsync().ConfigureAwait(false);
-        _logger.Log("Conversation transcription with speaker detection started");
-    }
-
-    private void OnAudioCaptured(object? sender, AudioCapturedEventArgs e)
-    {
-        if (_isTranscribing && _audioInputStream != null && _transcriptionCts?.Token.IsCancellationRequested != true)
-        {
-            try
-            {
-                var audioData = e.GetAudioDataArray();
-                _logger.Log($"✅ OnAudioCaptured called - writing {audioData.Length} bytes to recognizer");
-                _audioInputStream.Write(audioData);
-            }
-            catch (ObjectDisposedException ex)
-            {
-                _logger.Log($"❌ Audio stream disposed: {ex.Message}");
-            }
-            catch (InvalidOperationException ex)
-            {
-                _logger.Log($"❌ Error writing audio data: {ex.Message}");
-            }
-        }
-    }
-
-    private void OnRecognized(object? sender, SpeechRecognitionEventArgs e)
-    {
-        if (_transcriptionCts?.Token.IsCancellationRequested == true)
-            return;
-
-        _logger.Log(
-            $"Recognition result received - Reason: {e.Result.Reason}, Text: '{e.Result.Text}', Duration: {e.Result.Duration}");
-
-        if (e.Result.Reason == ResultReason.RecognizedSpeech && !string.IsNullOrWhiteSpace(e.Result.Text))
-        {
-            var segment = new TranscriptionSegment
-            {
-                Text = e.Result.Text,
-                Timestamp = DateTime.Now,
-                Duration = e.Result.Duration,
-            };
-            _transcriptionDocument.Segments.Add(segment);
-            OnTranscriptionUpdated?.Invoke(this, new TranscriptionSegmentEventArgs(segment));
-            _logger.Log($"Transcribed: {segment.Text}");
-        }
-        else if (e.Result.Reason == ResultReason.NoMatch)
-        {
-            _logger.Log("No speech was recognized in the audio segment");
-        }
-        else
-        {
-            _logger.Log($"Recognition failed with reason: {e.Result.Reason}");
-        }
-    }
-
-    private void OnConversationTranscribed(object? sender, ConversationTranscriptionEventArgs e)
-    {
-        if (_transcriptionCts?.Token.IsCancellationRequested == true)
-            return;
-
-        _logger.Log(
-            $"Conversation result - Reason: {e.Result.Reason}, Text: '{e.Result.Text}', SpeakerId: '{e.Result.SpeakerId}'");
-
-        if (e.Result.Reason == ResultReason.RecognizedSpeech && !string.IsNullOrWhiteSpace(e.Result.Text))
-        {
-            var segment = new TranscriptionSegment
-            {
-                Text = e.Result.Text,
-                Timestamp = DateTime.Now,
-                Duration = e.Result.Duration,
-                SpeakerId = e.Result.SpeakerId
-            };
-            _transcriptionDocument.Segments.Add(segment);
-            OnTranscriptionUpdated?.Invoke(this, new TranscriptionSegmentEventArgs(segment));
-            _logger.Log($"Transcribed with speaker {segment.SpeakerId}: {segment.Text}");
-        }
-        else if (e.Result.Reason == ResultReason.NoMatch)
-        {
-            _logger.Log("No speech was recognized in the conversation segment");
-        }
-    }
-
-    private void OnRecognizing(object? sender, SpeechRecognitionEventArgs e)
-    {
-        if (_transcriptionCts?.Token.IsCancellationRequested == true)
-            return;
-
-        if (!string.IsNullOrWhiteSpace(e.Result.Text))
-        {
-            _logger.Log($"Recognizing: {e.Result.Text}");
-        }
-    }
-
-    private void OnConversationTranscribing(object? sender, ConversationTranscriptionEventArgs e)
-    {
-        if (_transcriptionCts?.Token.IsCancellationRequested == true)
-            return;
-
-        if (!string.IsNullOrWhiteSpace(e.Result.Text))
-        {
-            var speakerInfo = !string.IsNullOrEmpty(e.Result.SpeakerId) ? $" [Speaker: {e.Result.SpeakerId}]" : "";
-            _logger.Log($"Transcribing: {e.Result.Text}{speakerInfo}");
-        }
-    }
-
-    private void OnCanceled(object? sender, SpeechRecognitionCanceledEventArgs e)
-    {
-        _logger.Log($"Transcription CANCELED: Reason={e.Reason}");
-        if (e.Reason == CancellationReason.Error)
-        {
-            _logger.Log($"CANCELED: ErrorCode={e.ErrorCode}, ErrorDetails={e.ErrorDetails}");
-        }
-    }
-
-    private void OnConversationCanceled(object? sender, ConversationTranscriptionCanceledEventArgs e)
-    {
-        _logger.Log($"Conversation transcription CANCELED: Reason={e.Reason}");
-        if (e.Reason == CancellationReason.Error)
-        {
-            _logger.Log($"CANCELED: ErrorCode={e.ErrorCode}, ErrorDetails={e.ErrorDetails}");
-        }
-    }
-
     public async Task StopTranscriptionAsync(CancellationToken cancellationToken = default)
     {
-        if (!_isTranscribing) return;
+        if (!_isTranscribing)
+        {
+            return;
+        }
 
         _logger.Log("Stopping transcription service...");
 
@@ -321,28 +135,22 @@ internal sealed class TranscriptionService : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            await (_transcriptionCts?.CancelAsync() ?? Task.CompletedTask).ConfigureAwait(false);
-
-            if (_audioInputStream != null)
+            // Close the stream first (end of audio) so the SDK can still deliver the final result for the last
+            // phrase while recognition stops; segment callbacks stay enabled until cleanup.
+            try
             {
-                try
-                {
-                    _logger.Log("Closing audio input stream...");
-                    _audioInputStream.Close();
-                }
-                catch (ObjectDisposedException ex)
-                {
-                    _logger.Log($"Error closing audio stream: {ex.Message}");
-                }
-                catch (InvalidOperationException ex)
-                {
-                    _logger.Log($"Invalid operation closing audio stream: {ex.Message}");
-                }
+                _audioInputStream?.Close();
+            }
+            catch (ObjectDisposedException ex)
+            {
+                _logger.Log($"Error closing audio stream: {ex.Message}");
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.Log($"Invalid operation closing audio stream: {ex.Message}");
             }
 
             await CleanupTranscriptionAsync().ConfigureAwait(false);
-
-            _transcriptionDocument.EndTime = DateTime.Now;
             _logger.Log("Transcription service stopped.");
         }
         catch (OperationCanceledException)
@@ -352,6 +160,119 @@ internal sealed class TranscriptionService : IDisposable
         }
     }
 
+    private SpeechConfig CreateSpeechConfig(AppSettings settings, TranscriptionOptions options)
+    {
+        var speechConfig = SpeechConfig.FromSubscription(settings.Key, settings.Region);
+        speechConfig.SpeechRecognitionLanguage = options.Language;
+        speechConfig.SetProperty(PropertyId.SpeechServiceResponse_PostProcessingOption, "TrueText");
+        speechConfig.SetProfanity(options.EnableProfanityFilter ? ProfanityOption.Masked : ProfanityOption.Raw);
+
+        if (options.EnableWordLevelTimestamps)
+        {
+            speechConfig.RequestWordLevelTimestamps();
+        }
+
+        _logger.Log($"Speech config - Language: {speechConfig.SpeechRecognitionLanguage}, Region: {settings.Region}");
+        return speechConfig;
+    }
+
+    private PushAudioInputStream CreateAudioStream(AppSettings settings)
+    {
+        var audioFormat = AudioStreamFormat.GetWaveFormatPCM(
+            (uint)settings.SampleRate,
+            (byte)settings.BitsPerSample,
+            (byte)settings.Channels);
+
+        _logger.Log(
+            $"Audio format - SampleRate: {settings.SampleRate}, BitsPerSample: {settings.BitsPerSample}, Channels: {settings.Channels}");
+
+        return AudioInputStream.CreatePushStream(audioFormat);
+    }
+
+    private void OnAudioCaptured(object? sender, AudioCapturedEventArgs e)
+    {
+        if (!_isTranscribing || _audioInputStream == null || _transcriptionCts?.Token.IsCancellationRequested == true)
+        {
+            return;
+        }
+
+        try
+        {
+            _audioInputStream.Write(e.GetAudioDataArray());
+        }
+        catch (ObjectDisposedException ex)
+        {
+            _logger.Log($"❌ Audio stream disposed: {ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.Log($"❌ Error writing audio data: {ex.Message}");
+        }
+    }
+
+    private void OnRecognized(object? sender, SpeechRecognitionEventArgs e) =>
+        PublishSegment(e.Result.Reason, e.Result.Text, e.Result.Duration, speakerId: null);
+
+    private void OnConversationTranscribed(object? sender, ConversationTranscriptionEventArgs e) =>
+        PublishSegment(e.Result.Reason, e.Result.Text, e.Result.Duration, e.Result.SpeakerId);
+
+    private void PublishSegment(ResultReason reason, string text, TimeSpan duration, string? speakerId)
+    {
+        if (_transcriptionCts?.Token.IsCancellationRequested == true)
+        {
+            return;
+        }
+
+        switch (reason)
+        {
+            case ResultReason.RecognizedSpeech when !string.IsNullOrWhiteSpace(text):
+                var segment = new TranscriptionSegment
+                {
+                    Text = text,
+                    Timestamp = DateTime.Now,
+                    Duration = duration,
+                    SpeakerId = speakerId
+                };
+                _logger.Log($"Transcribed segment ({text.Length} chars, speaker: {speakerId ?? "n/a"})");
+                OnTranscriptionUpdated?.Invoke(this, new TranscriptionSegmentEventArgs(segment));
+                break;
+
+            case ResultReason.NoMatch:
+                _logger.Log("No speech was recognized in the audio segment");
+                break;
+
+            default:
+                _logger.Log($"Recognition result ignored, reason: {reason}");
+                break;
+        }
+    }
+
+    private void OnCanceled(object? sender, SpeechRecognitionCanceledEventArgs e) =>
+        HandleCanceled(e.Reason, e.ErrorCode, e.ErrorDetails);
+
+    private void OnConversationCanceled(object? sender, ConversationTranscriptionCanceledEventArgs e) =>
+        HandleCanceled(e.Reason, e.ErrorCode, e.ErrorDetails);
+
+    private void HandleCanceled(CancellationReason reason, CancellationErrorCode errorCode, string errorDetails)
+    {
+        _logger.Log($"Transcription CANCELED: Reason={reason}");
+
+        if (reason != CancellationReason.Error)
+        {
+            return;
+        }
+
+        _logger.Log($"CANCELED: ErrorCode={errorCode}, ErrorDetails={errorDetails}");
+        RecognitionFailed?.Invoke(this,
+            new RecognitionFailedEventArgs(SourceName, errorCode.ToString(), errorDetails));
+    }
+
+    private void OnSessionStarted(object? sender, SessionEventArgs e) =>
+        _logger.Log($"Transcription session started: {e.SessionId}");
+
+    private void OnSessionStopped(object? sender, SessionEventArgs e) =>
+        _logger.Log($"Transcription session stopped: {e.SessionId}");
+
     private async Task CleanupTranscriptionAsync()
     {
         _audioCapture.AudioCaptured -= OnAudioCaptured;
@@ -360,7 +281,6 @@ internal sealed class TranscriptionService : IDisposable
         {
             try
             {
-                _logger.Log("Stopping continuous recognition...");
                 await _recognizer.StopContinuousRecognitionAsync().ConfigureAwait(false);
                 _logger.Log("Recognition stopped successfully");
             }
@@ -373,21 +293,13 @@ internal sealed class TranscriptionService : IDisposable
                 _logger.Log($"Error stopping recognizer: {ex.Message}");
             }
 
-            _recognizer.Recognizing -= OnRecognizing;
-            _recognizer.Recognized -= OnRecognized;
-            _recognizer.Canceled -= OnCanceled;
-            if (_sessionStartedHandler != null) _recognizer.SessionStarted -= _sessionStartedHandler;
-            if (_sessionStoppedHandler != null) _recognizer.SessionStopped -= _sessionStoppedHandler;
-
-            _recognizer.Dispose();
-            _recognizer = null;
+            DetachAndDisposeRecognizer();
         }
 
         if (_conversationTranscriber != null)
         {
             try
             {
-                _logger.Log("Stopping conversation transcription...");
                 await _conversationTranscriber.StopTranscribingAsync().ConfigureAwait(false);
                 _logger.Log("Conversation transcription stopped successfully");
             }
@@ -400,75 +312,73 @@ internal sealed class TranscriptionService : IDisposable
                 _logger.Log($"Error stopping conversation transcriber: {ex.Message}");
             }
 
-            _conversationTranscriber.Transcribing -= OnConversationTranscribing;
-            _conversationTranscriber.Transcribed -= OnConversationTranscribed;
-            _conversationTranscriber.Canceled -= OnConversationCanceled;
-
-            _conversationTranscriber.Dispose();
-            _conversationTranscriber = null;
+            DetachAndDisposeConversationTranscriber();
         }
 
-        if (_audioInputStream != null)
+        try
         {
-            try
-            {
-                _audioInputStream.Dispose();
-            }
-            catch (ObjectDisposedException ex)
-            {
-                _logger.Log($"Error disposing audio stream: {ex.Message}");
-            }
-
-            _audioInputStream = null;
+            _audioInputStream?.Dispose();
+        }
+        catch (ObjectDisposedException ex)
+        {
+            _logger.Log($"Error disposing audio stream: {ex.Message}");
         }
 
+        _audioInputStream = null;
         _transcriptionCts?.Dispose();
         _transcriptionCts = null;
         _isTranscribing = false;
     }
 
-    public TranscriptionDocument TranscriptionDocument => _transcriptionDocument;
+    private void DetachAndDisposeRecognizer()
+    {
+        if (_recognizer == null)
+        {
+            return;
+        }
+
+        _recognizer.Recognized -= OnRecognized;
+        _recognizer.Canceled -= OnCanceled;
+        _recognizer.SessionStarted -= OnSessionStarted;
+        _recognizer.SessionStopped -= OnSessionStopped;
+        _recognizer.Dispose();
+        _recognizer = null;
+    }
+
+    private void DetachAndDisposeConversationTranscriber()
+    {
+        if (_conversationTranscriber == null)
+        {
+            return;
+        }
+
+        _conversationTranscriber.Transcribed -= OnConversationTranscribed;
+        _conversationTranscriber.Canceled -= OnConversationCanceled;
+        _conversationTranscriber.SessionStarted -= OnSessionStarted;
+        _conversationTranscriber.SessionStopped -= OnSessionStopped;
+        _conversationTranscriber.Dispose();
+        _conversationTranscriber = null;
+    }
 
     public void Dispose()
     {
         if (_disposed)
+        {
             return;
-
-        try
-        {
-            _transcriptionCts?.Cancel();
-            _transcriptionCts?.Dispose();
-
-            if (_recognizer != null)
-            {
-                _recognizer.Recognizing -= OnRecognizing;
-                _recognizer.Recognized -= OnRecognized;
-                _recognizer.Canceled -= OnCanceled;
-                if (_sessionStartedHandler != null) _recognizer.SessionStarted -= _sessionStartedHandler;
-                if (_sessionStoppedHandler != null) _recognizer.SessionStopped -= _sessionStoppedHandler;
-                _recognizer.Dispose();
-                _recognizer = null;
-            }
-
-            if (_conversationTranscriber != null)
-            {
-                _conversationTranscriber.Transcribing -= OnConversationTranscribing;
-                _conversationTranscriber.Transcribed -= OnConversationTranscribed;
-                _conversationTranscriber.Canceled -= OnConversationCanceled;
-                _conversationTranscriber.Dispose();
-                _conversationTranscriber = null;
-            }
-
-            _audioInputStream?.Dispose();
-            _audioInputStream = null;
-
-            _logger.Log("TranscriptionService disposed");
-        }
-        catch (ObjectDisposedException)
-        {
-            // Already disposed, ignore
         }
 
+        _audioCapture.AudioCaptured -= OnAudioCaptured;
+        _transcriptionCts?.Cancel();
+        _transcriptionCts?.Dispose();
+        _transcriptionCts = null;
+
+        DetachAndDisposeRecognizer();
+        DetachAndDisposeConversationTranscriber();
+
+        _audioInputStream?.Dispose();
+        _audioInputStream = null;
+
+        _logger.Log("TranscriptionService disposed");
         _disposed = true;
     }
 }
